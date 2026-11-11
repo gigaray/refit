@@ -1,1 +1,6 @@
-numpy>=2.0
+# Python 3.12. Tested versions in comments (Nov 2026).
+numpy>=2.0          # 2.5.4  - arrays; ESN math; shared NumPy inference loop for fair timing
+torch>=2.6          # 2.15.0 - RNN training only (the default Windows wheel is CPU-only, which is enough)
+scikit-learn>=1.5   # 1.9.1  - ridge readout, macro-F1, confusion matrix
+matplotlib>=3.9     # 3.11.2 - report figures
+pytest>=8.0         # 9.2.0  - golden-vector / regression tests

@@ -1,3 +1,30 @@
 .venv/
 __pycache__/
 *.pyc
+
+# Local editor / OS
+*.code-workspace
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Dataset (download with scripts/get_data.py; never committed)
+data/
+
+# Python tooling
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Vitis HLS / Vivado / Vitis outputs (regenerate from source + Tcl scripts)
+.Xil/
+*.jou
+*.log
+*.str
+_x/
+**/proj_*/
+**/*_prj/
+*.xo
+*.xclbin
+*.bit
+*.xsa
