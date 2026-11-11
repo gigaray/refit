@@ -68,7 +68,7 @@ Keep AMD tool installs and project paths free of spaces too.
 | `hls/common/` | Shared HLS headers: fixed-point types, generated `weights.h` include path | all |
 | `hls/reservoir/` | Reservoir state-update kernel: source, testbench, `run_hls.tcl` (unit csim/csynth/cosim) | Abhijit |
 | `hls/readout/` | Readout and activation kernel: source, testbench, `run_hls.tcl` | Ronnie |
-| `hls/top/` | Top-level accelerator that calls both kernels; the one IP exported to Vivado | all |
+| `hls/top/` | Top-level accelerator that calls both kernels; the one IP exported to Vivado | Tamjid |
 | `vivado/` | Block-design Tcl (Zynq PS + accelerator IP), constraints, Kria app packaging | Tamjid · all |
 | `arm/` | RC-ARM C/C++ for the KR260 Arm cores | Tamjid |
 | `host/` | KR260 host code that drives the FPGA accelerator | Tamjid |
