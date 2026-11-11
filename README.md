@@ -24,6 +24,20 @@ python scripts/get_data.py      # downloads UCI-HAR (~60 MB) into data/ and veri
 
 `data/` is git-ignored. Never commit the dataset.
 
+### C++ fixed-point testing before Vitis (optional)
+
+HLS-style C++ (`ap_fixed`, `ap_int`) can be compiled and tested with a normal compiler before Vitis is
+installed:
+
+- Any recent g++ or clang++ with `-std=c++17`. On Windows, `winget install BrechtSanders.WinLibs.POSIX.UCRT`
+  works. Install it to a path **without spaces** (e.g. `--location E:\Tools\winlibs`), because the GNU
+  linker fails on paths like `C:\Users\First Last\...`.
+- AMD's open-source headers: `git clone https://github.com/Xilinx/HLS_arbitrary_Precision_Types`
+  (Apache-2.0). Add `-isystem <clone>/include` to the compile command. Once Vitis is installed, its own
+  `include/` directory can be used instead. These headers don't include `hls_math.h` (`hls::tanh`).
+
+Keep AMD tool installs and project paths free of spaces too.
+
 ## Repository layout
 
 | Path | Contents | Owner |
