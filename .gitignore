@@ -17,7 +17,19 @@ data/
 *.egg-info/
 
 # Vitis HLS / Vivado / Vitis outputs (regenerate from source + Tcl scripts)
+# All tool output goes under build/; the patterns below catch strays.
+build/
 .Xil/
+*.cache/
+*.runs/
+*.gen/
+*.hw/
+*.sim/
+*.ip_user_files/
+*.xpr
+*.wdb
+*.dtbo
+*.bit.bin
 *.jou
 *.log
 *.str

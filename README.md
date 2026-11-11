@@ -38,22 +38,49 @@ installed:
 
 Keep AMD tool installs and project paths free of spaces too.
 
+### AMD Vitis / Vivado toolchain
+
+- **Version: 2026.1** (not 2026.1.1). The free BASIC license tier covers the KR260's Kria K26 SOM
+  (part `xck26-sfvc784-2LV-c`) but is listed for releases only, not updates, so 2026.1.1 is untested.
+- Install with the AMD Unified Installer: Vitis (includes Vitis HLS and Vivado), devices
+  *Zynq UltraScale+ MPSoCs* and *Kria SOMs and Starter Kits*, to a path without spaces (~80 GB).
+- License: in the Vivado License Manager, generate the no-charge **Vivado Basic Tier (Node Locked)** and
+  **Vitis HLS** licenses on AMD's site for your own machine, then *Load License*. Licenses are per
+  machine and renew yearly at no cost.
+- Run HLS from a shell with the tools set up (`settings64.bat` on Windows, `settings64.sh` on Linux):
+  `vitis-run --mode hls --tcl run_hls.tcl`. The old `vitis_hls` command is gone in 2026.1.
+- Vitis refuses project paths containing spaces, so build inside the repo (which must also be in a
+  space-free path).
+- UCI EECS servers (`doheny`/`balboa.eecs.uci.edu`) have a working **2023.1** but an unlicensed 2026.1.
+  Use them only as a fallback; 2023.1 uses `vitis_hls -f` with `open_project`/`open_solution` Tcl, and
+  its results must be labeled with the tool version.
+
 ## Repository layout
 
 | Path | Contents | Owner |
 |---|---|---|
 | `spec/` | Shared model contract | all |
+| `docs/` | Setup guides (toolchain, KR260 board bring-up) and troubleshooting notes | all |
 | `scripts/` | Utilities (dataset download, etc.) | all |
 | `python/` | x86 reference code: shared `data.py`, `metrics.py`, `export.py`; `esn.py` (RC-x86), `rnn.py` (RNN-x86) | ESN: Abhijit · RNN/metrics: Ronnie |
 | `rc/` | Reservoir computing experiments (`rc_toy.py`) | Abhijit |
 | `artifacts/` | Exported weights, normalization constants, golden test vectors (small, committed) | all |
-| `hls/` | Vitis HLS sources and Tcl scripts: `reservoir/`, `readout/`, `top/` | Abhijit · Ronnie · all |
+| `hls/common/` | Shared HLS headers: fixed-point types, generated `weights.h` include path | all |
+| `hls/reservoir/` | Reservoir state-update kernel: source, testbench, `run_hls.tcl` (unit csim/csynth/cosim) | Abhijit |
+| `hls/readout/` | Readout and activation kernel: source, testbench, `run_hls.tcl` | Ronnie |
+| `hls/top/` | Top-level accelerator that calls both kernels; the one IP exported to Vivado | all |
+| `vivado/` | Block-design Tcl (Zynq PS + accelerator IP), constraints, Kria app packaging | Tamjid · all |
 | `arm/` | RC-ARM C/C++ for the KR260 Arm cores | Tamjid |
 | `host/` | KR260 host code that drives the FPGA accelerator | Tamjid |
-| `results/` | Tables and figures for the report | all |
+| `results/` | `reports/` (selected HLS/Vivado `.rpt` copies), `figures/`, and tables for the report | all |
 
-Folders are created when their first files arrive. Generated HLS/Vivado project folders are git-ignored;
-commit the sources and the Tcl scripts that rebuild them.
+Folders are created when their first files arrive. Commit sources and the Tcl scripts that rebuild
+everything; all tool output goes to `build/` (git-ignored). Each HLS Tcl script writes its component to
+`build/hls_<name>/`.
+
+Every testbench checks against `artifacts/<model>/golden/` using the tolerances in
+`spec/model_spec.md`. Every number in `results/` records the tool version, part, clock and whether it is
+an HLS estimate, a post-implementation report, or an on-board measurement.
 
 ## Workflow
 
