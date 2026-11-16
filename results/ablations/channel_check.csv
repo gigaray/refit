@@ -1,0 +1,5 @@
+channels,n_in,val_accuracy,val_macro_f1,val_static_accuracy,val_dynamic_accuracy,f1_WALKING,f1_WALKING_UPSTAIRS,f1_WALKING_DOWNSTAIRS,f1_SITTING,f1_STANDING,f1_LAYING
+body_acc+body_gyro (proposal),6,0.6605,0.6286,0.6309,0.6932,0.8126,0.3089,0.7742,0.6597,0.6561,0.56
+total_acc+body_gyro (spec),6,0.8812,0.8744,0.9191,0.8393,0.8728,0.7647,0.8586,0.8747,0.8756,1.0
+total_acc only,3,0.8758,0.87,0.9029,0.8458,0.878,0.7908,0.8511,0.85,0.8499,1.0
+all 9 channels,9,0.8866,0.8804,0.9191,0.8506,0.8934,0.7809,0.8579,0.8747,0.8756,1.0

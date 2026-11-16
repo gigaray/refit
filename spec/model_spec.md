@@ -9,7 +9,7 @@ default, open for discussion. **TBD** = must be decided before HLS work depends 
 
 | Section | Status |
 |---|---|
-| 1 Data and preprocessing | AGREED, except validation subjects and normalization placement (PROPOSED) |
+| 1 Data and preprocessing | AGREED, except input channels (changed 2026-11-16), validation subjects and normalization placement (PROPOSED) |
 | 2 Dimensions and equations | AGREED |
 | 3 Readout | PROPOSED |
 | 4 Weight layout and export | PROPOSED |
@@ -23,13 +23,29 @@ default, open for discussion. **TBD** = must be decided before HLS work depends 
 **Dataset (AGREED):** UCI-HAR, from the raw inertial windows in `Inertial Signals/` (not the 561-feature
 vectors). Download it with `python scripts/get_data.py`; it's never committed.
 
-**Input channels, in this order (AGREED):**
+**Input channels, in this order (PROPOSED, changed 2026-11-16):**
 
 | index | 0 | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|---|
-| file | `body_acc_x` | `body_acc_y` | `body_acc_z` | `body_gyro_x` | `body_gyro_y` | `body_gyro_z` |
+| file | `total_acc_x` | `total_acc_y` | `total_acc_z` | `body_gyro_x` | `body_gyro_y` | `body_gyro_z` |
 
-The `total_acc_*` channels are not used.
+The `body_acc_*` channels are not used.
+
+*Why this changed from the proposal (`body_acc` + `body_gyro`):* `body_acc` is `total_acc` with the
+gravity component filtered out. Gravity direction is what tells SITTING, STANDING and LAYING apart, so
+with `body_acc` those three classes are close to indistinguishable for any model. Evidence, on fit →
+validation only (the test split was not used):
+
+| channels | RNN (spec §2, tuned) val acc | logistic regression on window mean/std, val acc | same, static classes only |
+|---|---|---|---|
+| `body_acc` + `body_gyro` (proposal) | 0.671 (static-class F1 0.02 / 0.42 / 0.53) | 0.660 | 0.631 |
+| `total_acc` + `body_gyro` (this spec) | 0.935 (static-class F1 0.87 / 0.86 / 1.00) | 0.881 | 0.919 |
+| all 9 channels | | 0.887 | 0.919 |
+
+Swapping the accelerometer channels keeps N_in = 6, so section 2 (dimensions, MACs, parameter counts)
+and the hardware interfaces are unchanged. Both models use the same channels, so the ESN vs. RNN
+comparison stays matched. Reproduce with `python python/channel_check.py` and
+`python python/rnn.py tune --channels <list> --out <dir>`; results are in `results/ablations/`.
 
 **Window (AGREED):** T = 128 steps at 50 Hz. Each window is classified on its own.
 
@@ -123,7 +139,8 @@ Export to `artifacts/<model>/`:
   normalized inputs `[N][T][N_in]`, final states `[N][N_h]`, logits `[N][N_out]`, predicted classes
   `[N]`, plus the state after step 1 (`[N][N_h]`) for testing the single-step kernel. Each array is a
   little-endian float32 `.bin` file (int32 for classes), described in `manifest.json`.
-- `norm.json`: per-channel `mean` and `std`.
+- Normalization: no per-model copy. Both models use the shared `artifacts/norm.json` from section 1
+  (per-channel `mean` and `std`); each `manifest.json` records its path and SHA-256.
 
 ## 5. Fixed point and tanh (TBD, decide before HLS)
 
@@ -133,7 +150,7 @@ to be checked with a quantization simulation in Python before HLS work:
 | quantity | known range | candidate |
 |---|---|---|
 | state x, tanh output | (-1, 1) | `ap_fixed<16,2>` |
-| normalized input u | z-scores, mostly within about ±8 (check the data) | `ap_fixed<16,5>` |
+| normalized input u | z-scores; measured max \|u\|: fit 15.2, val 8.9, test 10.1 | `ap_fixed<16,5>` |
 | W_res / W_in | set by spectral radius and input scaling | `ap_fixed<16,2>` (check max abs) |
 | accumulator | sum of 70 products | `ap_fixed<32,10>` or wider |
 | readout output z | depends on W_out | TBD |
@@ -163,3 +180,5 @@ Two kinds of agreement are tracked separately:
 ## Change log
 
 - 2026-11-10: first draft (Ronnie). Sections 3–6 are open for team review.
+- 2026-11-16: section 1 input channels `body_acc_*` → `total_acc_*` (gravity needed for static postures;
+  evidence above). Section 4: `norm.json` is shared, not per model. Section 5: measured input range.
