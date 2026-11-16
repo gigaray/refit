@@ -1,0 +1,78 @@
+{
+  "model": "rnn",
+  "spec": "spec/model_spec.md section 4",
+  "n_windows": 64,
+  "windows": "test split, first 64 windows in file order (indices 0..63)",
+  "byte_order": "little",
+  "array_order": "row-major (C order)",
+  "inputs": "normalized with norm.json: u = (raw - mean[c]) / std[c]",
+  "reference": "python/metrics.py forward_window; float32 weights promoted to float64, results rounded to float32; classes = argmax of float64 logits (lower index wins ties)",
+  "initial_state": "zeros",
+  "files": {
+    "inputs": {
+      "file": "inputs.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        128,
+        6
+      ],
+      "layout": "[N][T][N_in]",
+      "sha256": "539252123b5dfca3607a1e2a56305cb66e0ef47d74f38db36d69050ad8eeae38"
+    },
+    "state_step1": {
+      "file": "state_step1.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        64
+      ],
+      "layout": "[N][N_h]",
+      "sha256": "f1469c4797128a990e0fcfcc8618caffc00df050ac3a08ea5a516d7a1e2feae5"
+    },
+    "final_state": {
+      "file": "final_state.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        64
+      ],
+      "layout": "[N][N_h]",
+      "sha256": "805a13db34ca25e573d56bd225b258793d3557c020c701330a22f267406e2dfa"
+    },
+    "logits": {
+      "file": "logits.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        6
+      ],
+      "layout": "[N][N_out]",
+      "sha256": "69891cd4f966ddcb537b019276defeec4fb041df0c07ee5f6e6d39edb00ad68c"
+    },
+    "classes": {
+      "file": "classes.bin",
+      "dtype": "int32",
+      "shape": [
+        64
+      ],
+      "layout": "[N]",
+      "sha256": "61ce496d54a67eec968ff52939e331167fdf45d296381418e8c1ef8bd7e7915e"
+    }
+  },
+  "weights": {
+    "weights.npz": {
+      "file": "../weights.npz",
+      "sha256": "f89f0e618c99b066e9e37cbc5d7fd6263b8fcb89f1b97245e7216071cd53d218"
+    },
+    "weights.h": {
+      "file": "../weights.h",
+      "sha256": "2e72a087314b7d7de9a7b09defb5eb6f3c89918619ffac212c4610527175373b"
+    }
+  },
+  "norm": {
+    "file": "../../norm.json",
+    "sha256": "4c132fc4b7df5f493a50d6c8aa09e1277f219113703b47438158937e23fb8215"
+  },
+  "source_commit": "d54f6cae52f280ecaad9288318cc54b533451647"
+}
