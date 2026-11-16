@@ -1,0 +1,16 @@
+# Normalize line endings in the repo; LF for files that may run on the KR260 (Linux).
+* text=auto
+*.py   text eol=lf
+*.c    text eol=lf
+*.cpp  text eol=lf
+*.h    text eol=lf
+*.hpp  text eol=lf
+*.sh   text eol=lf
+*.tcl  text eol=lf
+*.cfg  text eol=lf
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.npz  binary
+*.npy  binary
+*.bin  binary
+*.pdf  binary
