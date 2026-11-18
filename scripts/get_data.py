@@ -28,10 +28,12 @@ DEFAULT_DATA_DIR = REPO_ROOT / "data"
 DATASET_DIRNAME = "UCI HAR Dataset"
 INNER_ZIP_NAME = "UCI HAR Dataset.zip"
 
-# Channel order is part of the shared contract (spec/model_spec.md).
+# All raw inertial channels are verified. Which ones the models use, and in what order, is defined in
+# spec/model_spec.md section 1 and python/data.py (CHANNELS); the others are kept for ablations.
 CHANNELS = [
     "body_acc_x", "body_acc_y", "body_acc_z",
     "body_gyro_x", "body_gyro_y", "body_gyro_z",
+    "total_acc_x", "total_acc_y", "total_acc_z",
 ]
 EXPECTED_WINDOWS = {"train": 7352, "test": 2947}
 WINDOW_LEN = 128

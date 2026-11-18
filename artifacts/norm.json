@@ -1,0 +1,53 @@
+{
+  "formula": "u = (raw - mean[c]) / std[c]",
+  "channels": [
+    "total_acc_x",
+    "total_acc_y",
+    "total_acc_z",
+    "body_gyro_x",
+    "body_gyro_y",
+    "body_gyro_z"
+  ],
+  "mean": [
+    0.7998741,
+    0.020466147,
+    0.09465749,
+    0.0014356409,
+    -0.000982662,
+    -0.00024287886
+  ],
+  "std": [
+    0.4141878,
+    0.3723999,
+    0.3835912,
+    0.4023741,
+    0.3928083,
+    0.26048115
+  ],
+  "dtype": "float32",
+  "computed_from": {
+    "split": "fit",
+    "subjects": [
+      1,
+      7,
+      8,
+      11,
+      14,
+      16,
+      17,
+      19,
+      21,
+      22,
+      23,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "n_windows": 6056,
+    "n_steps": 128,
+    "math": "float64, stored as float32"
+  }
+}
