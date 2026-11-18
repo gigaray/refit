@@ -1,0 +1,117 @@
+{
+  "model": "rnn",
+  "channels": [
+    "body_acc_x",
+    "body_acc_y",
+    "body_acc_z",
+    "body_gyro_x",
+    "body_gyro_y",
+    "body_gyro_z"
+  ],
+  "note": "Original proposal channels (gravity removed). Run 2026-11-15 before the channel change; validation only, test never evaluated. Reproduce: python python/rnn.py tune --channels body_acc_x,body_acc_y,body_acc_z,body_gyro_x,body_gyro_y,body_gyro_z --out <dir>",
+  "architecture": "nn.RNN(tanh, 6->64, 1 layer) + Linear(64->6) on h[T]",
+  "selected_config": "lr0.001_wd0_clip1_s0",
+  "hyperparameters": {
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "grad_clip": 1.0,
+    "batch_size": 64,
+    "max_epochs": 300,
+    "patience": 40,
+    "seed": 0,
+    "optimizer": "Adam",
+    "loss": "cross-entropy",
+    "selection": "max val accuracy, then val macro-F1, then grid order",
+    "early_stopping": "val accuracy (ties: lower val loss), best epoch restored"
+  },
+  "grid": {
+    "lr": [
+      0.001,
+      0.003
+    ],
+    "weight_decay": [
+      0.0,
+      0.0001
+    ],
+    "grad_clip": [
+      1.0,
+      null
+    ]
+  },
+  "seed": 0,
+  "best_epoch": 76,
+  "epochs_run": 116,
+  "train_time_s": 118.29646429998684,
+  "grid_time_s": 828.1885944999813,
+  "val": {
+    "n": 1296,
+    "accuracy": 0.6705246913580247,
+    "macro_f1": 0.6380875889171179,
+    "per_class_f1": [
+      0.9487750556792873,
+      0.9287469287469288,
+      0.983957219251337,
+      0.018691588785046728,
+      0.4228855721393035,
+      0.5254691689008043
+    ],
+    "confusion": [
+      [
+        213,
+        11,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        10,
+        189,
+        4,
+        0,
+        0,
+        2
+      ],
+      [
+        0,
+        1,
+        184,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        1,
+        0,
+        2,
+        45,
+        162
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        85,
+        142
+      ],
+      [
+        1,
+        0,
+        0,
+        2,
+        44,
+        196
+      ]
+    ]
+  },
+  "environment": {
+    "python": "3.12.0",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.4",
+    "torch_threads": 8,
+    "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "device": "cpu"
+  }
+}

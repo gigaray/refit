@@ -1,0 +1,197 @@
+{
+  "model": "rnn",
+  "channels": [
+    "total_acc_x",
+    "total_acc_y",
+    "total_acc_z",
+    "body_gyro_x",
+    "body_gyro_y",
+    "body_gyro_z"
+  ],
+  "architecture": "nn.RNN(tanh, 6->64, 1 layer) + Linear(64->6) on h[T]",
+  "selected_config": "lr0.001_wd0_clip1_s0",
+  "hyperparameters": {
+    "lr": 0.001,
+    "weight_decay": 0.0,
+    "grad_clip": 1.0,
+    "batch_size": 64,
+    "max_epochs": 300,
+    "patience": 40,
+    "seed": 0,
+    "optimizer": "Adam",
+    "loss": "cross-entropy",
+    "selection": "max val accuracy, then val macro-F1, then grid order",
+    "early_stopping": "val accuracy (ties: lower val loss), best epoch restored"
+  },
+  "grid": {
+    "lr": [
+      0.001,
+      0.003
+    ],
+    "weight_decay": [
+      0.0,
+      0.0001
+    ],
+    "grad_clip": [
+      1.0,
+      null
+    ]
+  },
+  "seed": 0,
+  "best_epoch": 86,
+  "epochs_run": 126,
+  "train_time_s": 75.76692470000125,
+  "grid_time_s": 447.40947150002467,
+  "val": {
+    "n": 1296,
+    "accuracy": 0.9351851851851852,
+    "macro_f1": 0.93377576785387,
+    "per_class_f1": [
+      0.9696969696969697,
+      0.9521531100478469,
+      0.95,
+      0.8736616702355461,
+      0.8571428571428571,
+      1.0
+    ],
+    "confusion": [
+      [
+        224,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        3,
+        199,
+        3,
+        0,
+        0,
+        0
+      ],
+      [
+        5,
+        10,
+        171,
+        0,
+        0,
+        0
+      ],
+      [
+        2,
+        3,
+        0,
+        204,
+        1,
+        0
+      ],
+      [
+        3,
+        0,
+        0,
+        53,
+        171,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        243
+      ]
+    ]
+  },
+  "environment": {
+    "python": "3.12.0",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.5.4",
+    "torch_threads": 8,
+    "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+    "device": "cpu"
+  },
+  "params": {
+    "trainable": 4934,
+    "total": 4934
+  },
+  "macs": {
+    "recurrent_per_step": 4096,
+    "input_per_step": 384,
+    "recurrent_path_per_step": 4480,
+    "recurrent_path_per_window": 573440,
+    "readout_per_window": 384,
+    "total_per_window": 573824,
+    "tanh_per_step": 64,
+    "tanh_per_window": 8192
+  },
+  "test": {
+    "n": 2947,
+    "accuracy": 0.8571428571428571,
+    "macro_f1": 0.8552683295786391,
+    "per_class_f1": [
+      0.8851485148514852,
+      0.8286544046466602,
+      0.8244084682440846,
+      0.8050930460333007,
+      0.8159509202453987,
+      0.9723546234509056
+    ],
+    "confusion": [
+      [
+        447,
+        25,
+        22,
+        2,
+        0,
+        0
+      ],
+      [
+        9,
+        428,
+        30,
+        2,
+        0,
+        2
+      ],
+      [
+        37,
+        52,
+        331,
+        0,
+        0,
+        0
+      ],
+      [
+        9,
+        24,
+        0,
+        411,
+        47,
+        0
+      ],
+      [
+        12,
+        6,
+        0,
+        115,
+        399,
+        0
+      ],
+      [
+        0,
+        27,
+        0,
+        0,
+        0,
+        510
+      ]
+    ]
+  },
+  "test_metrics_from": "NumPy float32 forward_batch with exported weights",
+  "test_pytorch_accuracy": 0.8571428571428571,
+  "numpy_vs_pytorch_max_abs_logit_diff": 1.4543533325195312e-05,
+  "export_dir": "artifacts/rnn"
+}
