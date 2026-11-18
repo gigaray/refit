@@ -1,6 +1,6 @@
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
 
 # Local editor / OS
 *.code-workspace
