@@ -1,0 +1,7 @@
+- Colab terminal or Linux:
+python -u refit_rnn_v1_3_9ch_singlecell.py 2>&1 | tee run_9ch_console.log
+- Windows (Git Bash):
+python -X utf8 -u refit_rnn_v1_3_9ch_singlecell.py 2>&1 | tee run_9ch_console.log
+- Windows PowerShell 5.1:
+python -X utf8 -u refit_rnn_v1_3_9ch_singlecell.py | Tee-Object -FilePath run_9ch_console.log
+  This version saves the file as UTF-16 and doesn't capture Python errors (stderr). Git Bash is the better choice on Windows.
