@@ -84,12 +84,12 @@ DATASET_URL = "https://archive.ics.uci.edu/ml/machine-learning-databases/00240/U
 # COLABS: ROOT = Path("/content/refit") if Path("/content").is_dir() else Path.cwd() / "refit"
 # Windows 11 (for AR) : Path("C:/Users/arao/source/refit") 
 # Linux (for AR) : Path("/home/arao/source/refit")
-# 9ch copy: auto-select Colab (/content/refit) or the repo root three levels above this script.
+# 9ch copy: auto-select Colab (/content/refit) or the repo root (script is at <root>/rc/ref_rnn4rc/src/).
 if Path("/content").is_dir():
     ROOT = Path("/content/refit")
 else:
     try:
-        ROOT = Path(__file__).resolve().parents[2]
+        ROOT = Path(__file__).resolve().parents[3]
     except (NameError, IndexError):
         ROOT = Path("C:/Users/arao/source/refit")
 
@@ -134,11 +134,11 @@ def update_implementation_id(base_id=BASE_IMPLEMENTATION_ID, timezone=EXPERIMENT
     return run_id, execution_device, runtime_label, run_timestamp.isoformat()
 
 IMPLEMENTATION_ID, device, RUNTIME_LABEL, RUN_TIMESTAMP = update_implementation_id()
-# 9ch copy: outputs go to <script folder>/exp/<run ID> (e.g. refit/rnn/ref4rc/exp/...).
+# 9ch copy: outputs go to <root>/rc/ref_rnn4rc/exp/<run ID> (exp/ is git-ignored).
 try:
-    EXP_DIR = Path(__file__).resolve().parent / "exp"
+    EXP_DIR = Path(__file__).resolve().parents[1] / "exp"
 except NameError:  # notebook cell: no __file__
-    EXP_DIR = ROOT / "rnn" / "ref4rc" / "exp"
+    EXP_DIR = ROOT / "rc" / "ref_rnn4rc" / "exp"
 OUTPUT_DIR = EXP_DIR / IMPLEMENTATION_ID
 print(f"Output directory: {OUTPUT_DIR}")
 outputs = OUTPUT_DIR / "artifacts"

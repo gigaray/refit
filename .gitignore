@@ -40,3 +40,6 @@ _x/
 *.xclbin
 *.bit
 *.xsa
+
+# Local experiment outputs (RNN/ESN runs: models, npz, zip)
+exp/
