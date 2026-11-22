@@ -1,0 +1,46 @@
+# Readout kernel: HLS results (task 3.3)
+
+**Labels:** Vitis HLS 2026.1 (Build 6493734, Jun 16 2026) · part `xck26-sfvc784-2LV-c` · target clock
+10.00 ns (100 MHz), clock uncertainty 2.70 ns · **HLS estimates** (csynth) plus **C/RTL co-simulation**
+(Verilog, Vitis simulator) cycle counts · standalone kernel (top = `readout_kernel`, arrays as
+`ap_memory` ports), not post-implementation, not on board · run 2026-11-21 on Ronnie's PC ·
+sources: `hls/readout/` (`run_hls.tcl`) · golden vectors: `artifacts/rnn/golden/` (64 test windows).
+
+Types (from `hls/common/refit_common.h`, provisional per spec §5): `state_t`/`weight_t`/`bias_t`
+`ap_fixed<16,2>`, `accum_t`/`logit_t` `ap_fixed<32,10>`, default `AP_TRN`/`AP_WRAP`.
+
+## Variants
+
+| | Pragmas | csynth latency (cycles) | csynth interval | cosim latency (cycles) | est. clock (ns) | est. Fmax (MHz) | DSP | FF | LUT | BRAM_18K | RTL ports (memory interfaces) | cosim |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| V0 | MAC loop `PIPELINE II=1`, no partitioning | 390 | 391 | 388 | 3.823 | 261.57 | 1 | 519 | 969 | 0 | 25 (2) | PASS |
+| **V1** (default) | MAC loop unrolled ×8 inside `PIPELINE II=1`; `W_out` cyclic 8 (dim 2), `x_final` cyclic 8 | 54 | 55 | 52 | 6.718 | 148.85 | 8 | 517 | 1211 | 0 | 67 (16) | PASS |
+| V2 | row loop `PIPELINE II=1`, MAC fully unrolled; `W_out` complete (dim 2), `x_final` complete | 13 | 14 | 11 | 7.032 | 142.20 | 64 | 3524 | 3043 | 0 | 275 (64 `W_out` banks + 64 scalar `x_final` inputs) | PASS |
+
+Available on the K26: 1,248 DSP, 234,240 FF, 117,120 LUT, 288 BRAM_18K. All variants meet 100 MHz in
+the HLS estimate. HLS loop flattening merges the row and MAC loops in V0/V1 (`ROW_MAC`, II = 1).
+csynth latency includes the `ap_start`/`ap_done` handshake; the cosim column is the measured
+RTL cycle count reported by the co-simulation.
+
+**Tradeoff.** V0 → V1: 7.2× lower latency for 7 more DSPs and +242 LUTs. V1 → V2: a further 4.2× for
+8× the DSPs, ~7× the FFs, 2.5× the LUTs and 275 ports. The readout runs once per window, after 128
+reservoir steps, so its latency is small next to the recurrent loop; V1 is the proposed default.
+Revisit once the reservoir kernel's latency is known.
+
+## Numerical check (csim and cosim give identical output; all variants bit-identical)
+
+| metric | value |
+|---|---|
+| class agreement vs. `classes.bin` | 64 / 64 |
+| max \|z_hw − z_fxref\| (double on the same quantized inputs) | 8.818e-06 (limit N_H·2⁻²² = 1.526e-05) |
+| max \|z_hw − z_ref\| (vs. float golden logits) | 4.768e-04 (threshold TBD, spec §6) |
+| smallest top-1/top-2 logit margin | 0.6453 |
+
+The float error comes from quantizing `W_out`, `b_out` and `x[T]` to `ap_fixed<16,2>` by truncation.
+These are RNN weights and RNN final states; the ESN numbers are to be added when
+`artifacts/esn/golden/` exists (`REFIT_MODEL_DIR=.../artifacts/esn`).
+
+## Files
+
+`v0/`, `v1/`, `v2/`: `readout_kernel_csynth.rpt` (csynth) and `readout_kernel_cosim.rpt` (co-sim),
+copied from `build/hls_readout/readout_v<N>/solution1/`.
