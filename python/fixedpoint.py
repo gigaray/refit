@@ -349,9 +349,10 @@ def quantize_model(roles, cfg: Config) -> tuple[dict, dict]:
     return q, clipped
 
 
-def run_fixed(roles, U, cfg: Config, chunk: int = 256) -> dict:
-    """Fixed-point inference on U [N][T][N_in] (normalized float). Returns float views of x[T], z,
-    the predicted classes, and range / overflow statistics."""
+def run_fixed(roles, U, cfg: Config, chunk: int = 256, raw: bool = False) -> dict:
+    """Fixed-point inference on U [N][T][N_in] (normalized float). Returns float views of x[1], x[T],
+    z, the predicted classes, and range / overflow statistics. With raw=True also returns the integer
+    values (LSB counts) under "int": u, x_1, x_T, z."""
     qw, clipped = quantize_model(roles, cfg)
     wF, bF, oF, obF = cfg.weight.F, cfg.bias.F, cfg.w_out.F, cfg.b_out.F
     sF, aF = cfg.state.F, cfg.accum.F
@@ -360,9 +361,11 @@ def run_fixed(roles, U, cfg: Config, chunk: int = 256) -> dict:
     stats = {"input_clipped": int(u_raw.sum()), "weights_clipped": clipped, "acc_overflow": 0,
              "state_overflow": 0, "logit_overflow": 0, "max_abs_preact": 0.0, "max_abs_logit": 0.0,
              "preact_ge_4": 0, "preact_ge_8": 0, "n_preact": 0}
-    xs, zs, cs = [], [], []
+    xs, zs, cs, x1s, us = [], [], [], [], []
     for lo in range(0, U.shape[0], chunk):
         Ui = from_float(U[lo:lo + chunk], cfg.input)
+        if raw:
+            us.append(Ui)
         n = Ui.shape[0]
         x = np.zeros((n, qw["W_rec"].shape[0]), dtype=np.int64)
         for t in range(Ui.shape[1]):
@@ -377,16 +380,23 @@ def run_fixed(roles, U, cfg: Config, chunk: int = 256) -> dict:
             y = cfg.tanh.eval_int(acc, aF, replace(cfg.state, o="SAT", W=cfg.state.W + 2, I=cfg.state.I + 2))
             stats["state_overflow"] += int(out_of_range(y, cfg.state).sum())
             x = overflow(y, cfg.state)
+            if t == 0:
+                x1s.append(x)
         zacc, ovf = _mac([(qw["W_out"], oF, x, sF)], qw["b_out"], obF, cfg.accum)
         stats["acc_overflow"] += ovf
         z_exact = round_shift(zacc, aF - cfg.logit.F, cfg.logit.q)
         stats["logit_overflow"] += int(out_of_range(z_exact, cfg.logit).sum())
         z = overflow(z_exact, cfg.logit)
         stats["max_abs_logit"] = max(stats["max_abs_logit"], float(np.abs(z).max()) * cfg.logit.lsb)
-        xs.append(to_float(x, sF))
-        zs.append(to_float(z, cfg.logit.F))
+        xs.append(x)
+        zs.append(z)
         cs.append(np.argmax(z, axis=1))  # first maximum wins, as in the HLS argmax
-    return {"x_T": np.concatenate(xs), "z": np.concatenate(zs), "pred": np.concatenate(cs), "stats": stats}
+    x1, xT, z = np.concatenate(x1s), np.concatenate(xs), np.concatenate(zs)
+    out = {"x_1": to_float(x1, sF), "x_T": to_float(xT, sF), "z": to_float(z, cfg.logit.F),
+           "pred": np.concatenate(cs), "stats": stats}
+    if raw:
+        out["int"] = {"u": np.concatenate(us), "x_1": x1, "x_T": xT, "z": z}
+    return out
 
 
 def run_float(roles, U) -> dict:
@@ -409,6 +419,19 @@ def run_float(roles, U) -> dict:
             "stats": {"max_abs_u": float(np.abs(U).max()), "max_abs_preact": max_pre,
                       "max_partial_sum_bound": max_bound, "preact_ge_4": ge4 / npre,
                       "preact_ge_8": ge8 / npre, "max_abs_logit": float(np.abs(z).max())}}
+
+
+# The formats the hardware actually uses: the hls/common/refit_common.h typedefs, with the spec
+# section 5 conversion rules (weights AP_RND/AP_SAT at export, host inputs lrintf = AP_RND_CONV + clamp)
+# and the tanh_lut in refit_common.h. export.py builds weights_fixed.h and golden/fixed/ from this, so
+# HLS C simulation must match it bit for bit. Change it only together with refit_common.h.
+HW_CONFIG = Config(
+    name="hw (refit_common.h)",
+    input=Fmt(16, 5, "RND_CONV", "SAT"),
+    weight=Fmt(16, 2, "RND", "SAT"), bias=Fmt(16, 2, "RND", "SAT"),
+    w_out=Fmt(16, 2, "RND", "SAT"), b_out=Fmt(16, 2, "RND", "SAT"),
+    accum=Fmt(32, 10), state=Fmt(16, 2), logit=Fmt(32, 10), tanh=TANH_RECOMMENDED,
+)
 
 
 def int_bits_for(max_abs: float) -> int:

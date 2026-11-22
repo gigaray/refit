@@ -145,6 +145,15 @@ Export to `artifacts/<model>/`:
   normalized inputs `[N][T][N_in]`, final states `[N][N_h]`, logits `[N][N_out]`, predicted classes
   `[N]`, plus the state after step 1 (`[N][N_h]`) for testing the single-step kernel. Each array is a
   little-endian float32 `.bin` file (int32 for classes), described in `manifest.json`.
+- `weights_fixed.h`: the same five arrays as `static const weight_t` / `bias_t`, already rounded to
+  the section 5 types (`AP_RND`, `AP_SAT`) by `python/fixedpoint.py` `HW_CONFIG`, with role names
+  that are the same for every model: `refit_W_in`, `refit_W_res`, `refit_b_res`, `refit_W_out`,
+  `refit_b_out`. HLS compiles these into the IP (include path `artifacts/<model>/`). The header
+  `static_assert`s the typedefs it was generated for and records how many values saturated.
+- `golden/fixed/`: the same golden windows through the bit-accurate model of the hardware
+  (`python/fixedpoint.py` `HW_CONFIG`): converted inputs, state after step 1, final state, logits
+  and classes, as little-endian int32 counts of each format's LSB (value = int · 2^−F, F in
+  `golden/fixed/manifest.json`). These are the bit-exact targets of section 6.
 - Normalization: no per-model copy. Both models use the shared `artifacts/norm.json` from section 1
   (per-channel `mean` and `std`); each `manifest.json` records its path and SHA-256.
 
@@ -223,3 +232,4 @@ Three checks, each reported separately:
   rounding rule, numerical thresholds, bit-exact check against `python/fixedpoint.py`).
 - 2026-11-21: section 4 weight conversion says `AP_RND`/`AP_SAT` (was "casting", which truncates);
   section 5 states the tie rule per conversion (weights `AP_RND`, host inputs `AP_RND_CONV`).
+- 2026-11-22: section 4 adds `weights_fixed.h` and `golden/fixed/` (plan task 3.6).

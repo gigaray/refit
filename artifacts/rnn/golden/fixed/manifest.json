@@ -1,0 +1,103 @@
+{
+  "model": "rnn",
+  "spec": "spec/model_spec.md sections 4-6",
+  "n_windows": 64,
+  "windows": "same as ../manifest.json (inputs are ../inputs.bin converted to input_t)",
+  "byte_order": "little",
+  "array_order": "row-major (C order)",
+  "values": "int32 counts of the format's LSB: value = int * 2^-frac_bits",
+  "reference": "python/fixedpoint.py run_fixed with HW_CONFIG (refit_common.h types, tanh_lut, C semantics of acc += W * x); classes = argmax of the fixed logits, lower index wins ties",
+  "config": {
+    "input": "ap_fixed<16,5,AP_RND_CONV,AP_SAT>",
+    "weight": "ap_fixed<16,2,AP_RND,AP_SAT>",
+    "bias": "ap_fixed<16,2,AP_RND,AP_SAT>",
+    "w_out": "ap_fixed<16,2,AP_RND,AP_SAT>",
+    "b_out": "ap_fixed<16,2,AP_RND,AP_SAT>",
+    "accum": "ap_fixed<32,10>",
+    "state": "ap_fixed<16,2>",
+    "logit": "ap_fixed<32,10>",
+    "tanh": "lut R=8 h=2^-6 E=17b xF=20"
+  },
+  "weights": {
+    "file": "../../weights_fixed.h",
+    "saturated": {
+      "refit_W_in": 0,
+      "refit_W_res": 0,
+      "refit_b_res": 0,
+      "refit_W_out": 0,
+      "refit_b_out": 0
+    }
+  },
+  "stats": {
+    "input_clipped": 0,
+    "acc_overflow": 0,
+    "state_overflow": 0,
+    "logit_overflow": 0,
+    "max_abs_preact": 6.29187536239624,
+    "max_abs_logit": 11.729817628860474,
+    "preact_ge_4": 33913,
+    "preact_ge_8": 0,
+    "n_preact": 524288
+  },
+  "files": {
+    "inputs_q": {
+      "file": "inputs_q.bin",
+      "dtype": "int32",
+      "shape": [
+        64,
+        128,
+        6
+      ],
+      "layout": "[N][T][N_in]",
+      "format": "ap_fixed<16,5,AP_RND_CONV,AP_SAT>",
+      "frac_bits": 11,
+      "sha256": "34515a00a6d5ff0fb5f3770f08051d343b3aececa8c15759b74f49f001bceaf6"
+    },
+    "state_step1_q": {
+      "file": "state_step1_q.bin",
+      "dtype": "int32",
+      "shape": [
+        64,
+        64
+      ],
+      "layout": "[N][N_h]",
+      "format": "ap_fixed<16,2>",
+      "frac_bits": 14,
+      "sha256": "796e4839f8327b7d109b43398e9c087853ead57fe59da4b399145f1883a72bf0"
+    },
+    "final_state_q": {
+      "file": "final_state_q.bin",
+      "dtype": "int32",
+      "shape": [
+        64,
+        64
+      ],
+      "layout": "[N][N_h]",
+      "format": "ap_fixed<16,2>",
+      "frac_bits": 14,
+      "sha256": "799c8f8fd8fa4d24b5f488f2578bf71aeb902e872bdfd54ba91ffca5d47ead37"
+    },
+    "logits_q": {
+      "file": "logits_q.bin",
+      "dtype": "int32",
+      "shape": [
+        64,
+        6
+      ],
+      "layout": "[N][N_out]",
+      "format": "ap_fixed<32,10>",
+      "frac_bits": 22,
+      "sha256": "86ef0ae9753ece70a294e62414cc4f084b9a48d4926af7fbbb670e4493431ec5"
+    },
+    "classes_q": {
+      "file": "classes_q.bin",
+      "dtype": "int32",
+      "shape": [
+        64
+      ],
+      "layout": "[N]",
+      "sha256": "61ce496d54a67eec968ff52939e331167fdf45d296381418e8c1ef8bd7e7915e"
+    }
+  },
+  "source_commit": "bf34f328d83558a08edeb3ccbcb8ae01bc11562d+dirty"
+}

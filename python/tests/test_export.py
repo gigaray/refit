@@ -1,6 +1,7 @@
 """Round-trip tests for python/export.py (spec/model_spec.md section 4)."""
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -9,6 +10,7 @@ import pytest
 
 import data
 import export
+import fixedpoint
 import metrics
 
 
@@ -168,6 +170,84 @@ def test_arm_loader_reads_bin(exported, tmp_path):
     got = np.array([float.fromhex(s) for s in out], dtype=np.float32)
     want = np.concatenate([a.ravel() for a in export.as_roles(model, arrays)])
     np.testing.assert_array_equal(got, want)
+
+
+def test_fixed_header_is_rounded_weights(exported):
+    """weights_fixed.h holds exactly the HW_CONFIG-rounded weights, in role order, on the type's grid."""
+    model, arrays, _, d = exported
+    parsed = export.parse_fixed_header(d / "weights_fixed.h")
+    assert list(parsed) == list(export.FIXED_NAMES)
+    ints, fmts, clipped = export.quantize_weights(model, arrays)
+    assert sum(clipped.values()) == 0
+    for name, a, f, w in zip(export.FIXED_NAMES, ints, fmts, export.as_roles(model, arrays)):
+        np.testing.assert_array_equal(parsed[name], fixedpoint.to_float(a, f.F))
+        np.testing.assert_array_equal(parsed[name] * 2.0 ** f.F, np.round(parsed[name] * 2.0 ** f.F))
+        assert np.abs(parsed[name] - w).max() <= 2.0 ** -(f.F + 1)  # round to nearest
+
+
+def test_fixed_header_counts_saturation(tmp_path):
+    arrays = _random_arrays("esn")
+    arrays["W_out"][0, :3] = [2.5, -3.0, 1.0]
+    clipped = export.write_fixed_header("esn", arrays, tmp_path / "weights_fixed.h")
+    assert clipped["refit_W_out"] == 2 and sum(clipped.values()) == 2
+    parsed = export.parse_fixed_header(tmp_path / "weights_fixed.h")
+    f = fixedpoint.HW_CONFIG.w_out
+    assert parsed["refit_W_out"][0, 0] == f.max_value and parsed["refit_W_out"][0, 1] == -2.0
+
+
+def test_golden_fixed_matches_model(exported):
+    model, arrays, U, d = exported
+    g = export.load_golden(d / "golden" / "fixed")
+    m = json.loads((d / "golden" / "fixed" / "manifest.json").read_text())
+    assert set(g) == {"inputs_q", "state_step1_q", "final_state_q", "logits_q", "classes_q"}
+    assert all(a.dtype == np.int32 for a in g.values()) and m["n_windows"] == 8
+    cfg = fixedpoint.HW_CONFIG
+    np.testing.assert_array_equal(g["inputs_q"], fixedpoint.from_float(U[:8], cfg.input))
+    r = fixedpoint.run_fixed(export.as_roles(model, arrays), U[:8], cfg, raw=True)
+    np.testing.assert_array_equal(g["state_step1_q"], r["int"]["x_1"])
+    np.testing.assert_array_equal(g["final_state_q"], r["int"]["x_T"])
+    np.testing.assert_array_equal(g["logits_q"], r["int"]["z"])
+    np.testing.assert_array_equal(g["classes_q"], np.argmax(g["logits_q"], axis=1))
+    assert m["files"]["logits_q"]["frac_bits"] == cfg.logit.F == 22
+    # step 1 from x = 0 is tanh(W_in u + b) on the rounded operands: within a state LSB of float
+    W_in, _, b, _, _ = (fixedpoint.to_float(a, f.F) for a, f in zip(*export.quantize_weights(model, arrays)[:2]))
+    u0 = fixedpoint.to_float(g["inputs_q"][:, 0], cfg.input.F)
+    x1 = fixedpoint.to_float(g["state_step1_q"], cfg.state.F)
+    assert np.abs(x1 - np.tanh(u0 @ W_in.T + b)).max() <= 2 * cfg.state.lsb
+
+
+def test_hw_config_matches_refit_common_h():
+    """fixedpoint.HW_CONFIG must describe the typedefs the HLS code compiles with."""
+    text = (data.REPO_ROOT / "hls" / "common" / "refit_common.h").read_text(encoding="utf-8")
+    td = {name: (int(w), int(i)) for w, i, name in re.findall(r"typedef ap_fixed<(\d+),\s*(\d+)>\s+(\w+);", text)}
+    cfg = fixedpoint.HW_CONFIG
+    for name, f in [("input_t", cfg.input), ("weight_t", cfg.weight), ("bias_t", cfg.bias),
+                    ("weight_t", cfg.w_out), ("bias_t", cfg.b_out), ("accum_t", cfg.accum),
+                    ("state_t", cfg.state), ("logit_t", cfg.logit)]:
+        assert td[name] == (f.W, f.I), name
+    assert (cfg.accum.q, cfg.accum.o, cfg.logit.q, cfg.logit.o) == ("TRN", "WRAP", "TRN", "WRAP")
+    assert cfg.input.q == "RND_CONV" and cfg.weight.q == "RND" and cfg.tanh == fixedpoint.TANH_RECOMMENDED
+
+
+@pytest.mark.parametrize("model", ["rnn", "esn"])
+def test_committed_fixed_artifacts(model):
+    """Committed weights_fixed.h and golden/fixed/ are current and meet spec section 6 on the golden set."""
+    d = export.model_dir(model)
+    if not (d / "golden" / "fixed" / "manifest.json").is_file():
+        pytest.skip(f"artifacts/{model}/golden/fixed not exported yet")
+    arrays = export.load_weights(model)
+    ints, fmts, _ = export.quantize_weights(model, arrays)
+    parsed = export.parse_fixed_header(d / "weights_fixed.h")
+    for name, a, f in zip(export.FIXED_NAMES, ints, fmts):
+        np.testing.assert_array_equal(parsed[name], fixedpoint.to_float(a, f.F))
+    g, gq = export.load_golden(d / "golden"), export.load_golden(d / "golden" / "fixed")
+    r = fixedpoint.run_fixed(export.as_roles(model, arrays), g["inputs"], fixedpoint.HW_CONFIG, raw=True)
+    for key, src in [("inputs_q", "u"), ("state_step1_q", "x_1"), ("final_state_q", "x_T"), ("logits_q", "z")]:
+        np.testing.assert_array_equal(gq[key], r["int"][src])
+    cfg = fixedpoint.HW_CONFIG
+    assert np.abs(fixedpoint.to_float(gq["final_state_q"], cfg.state.F) - g["final_state"]).max() <= 1e-2
+    assert np.abs(fixedpoint.to_float(gq["logits_q"], cfg.logit.F) - g["logits"]).max() <= 2e-2
+    assert np.mean(gq["classes_q"] == g["classes"]) >= 0.99
 
 
 @pytest.mark.parametrize("model", ["rnn", "esn"])

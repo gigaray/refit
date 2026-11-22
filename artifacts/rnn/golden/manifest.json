@@ -72,11 +72,15 @@
     "weights.bin": {
       "file": "../weights.bin",
       "sha256": "abe152bbea4eda36cead70813ea91bd22be2841205cc5a32214b499df2c324be"
+    },
+    "weights_fixed.h": {
+      "file": "../weights_fixed.h",
+      "sha256": "7cc22eca997044925c94b1da219abeaaa77fec6735e210ada2ad1c1103e50265"
     }
   },
   "norm": {
     "file": "../../norm.json",
     "sha256": "4c132fc4b7df5f493a50d6c8aa09e1277f219113703b47438158937e23fb8215"
   },
-  "source_commit": "bbb9975f311c498b48f688bf7497ed753fee744b"
+  "source_commit": "bf34f328d83558a08edeb3ccbcb8ae01bc11562d+dirty"
 }
