@@ -73,6 +73,31 @@ def test_golden_files_and_recompute_from_header(exported):
     np.testing.assert_array_equal(g["classes"], metrics.predict(g["logits"]))
 
 
+def test_bin_layout_and_recompute_logits(exported):
+    model, arrays, _, d = exported
+    raw = (d / "weights.bin").read_bytes()
+    assert len(raw) == 4934 * 4  # 64*6 + 64*64 + 64 + 6*64 + 6 floats
+    want = np.concatenate([a.ravel() for a in export.as_roles(model, arrays)])
+    np.testing.assert_array_equal(np.frombuffer(raw, dtype="<f4"), want)
+
+    back = export.read_bin(model, d / "weights.bin")
+    assert list(back) == list(export.ARRAY_NAMES[model])
+    for k, a in arrays.items():
+        np.testing.assert_array_equal(back[k], a)
+    g = export.load_golden(d / "golden")
+    W = [a.astype(np.float64) for a in export.as_roles(model, back)]
+    _, Z = metrics.forward_batch(*W, g["inputs"].astype(np.float64))
+    np.testing.assert_allclose(g["logits"], Z, atol=1e-5)
+    np.testing.assert_array_equal(g["classes"], metrics.predict(Z))
+
+
+def test_bin_wrong_size_rejected(tmp_path):
+    p = tmp_path / "weights.bin"
+    np.zeros(4933, dtype="<f4").tofile(p)
+    with pytest.raises(ValueError):
+        export.read_bin("esn", p)
+
+
 def test_bad_arrays_rejected():
     arrays = _random_arrays("rnn")
     with pytest.raises(KeyError):
@@ -115,6 +140,36 @@ def test_header_compiles_and_matches_in_cpp(exported, tmp_path):
     np.testing.assert_array_equal(got, want)
 
 
+ARM_DUMP = r"""
+#include <cstdio>
+#include "esn_arm.h"
+int main(int argc, char **argv) {
+    static esn_weights_t w;
+    if (load_weights_binary(&w, argv[1]) != 0) return 1;
+    const float *p = &w.W_in[0][0];  // struct fields are contiguous float arrays, in file order
+    for (size_t i = 0; i < sizeof(w) / sizeof(float); ++i) std::printf("%a\n", (double)p[i]);
+    return 0;
+}
+"""
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not on PATH")
+def test_arm_loader_reads_bin(exported, tmp_path):
+    """arm/esn_arm.cpp load_weights_binary reads weights.bin into the right fields."""
+    model, arrays, _, d = exported
+    arm = data.REPO_ROOT / "arm"
+    src = tmp_path / "arm_dump.cpp"
+    src.write_text(ARM_DUMP)
+    exe = tmp_path / "arm_dump.exe"
+    subprocess.run(["g++", "-std=c++17", "-I", str(arm), str(src), str(arm / "esn_arm.cpp"), "-o", str(exe)],
+                   check=True, capture_output=True)
+    out = subprocess.run([str(exe), str(d / "weights.bin")], check=True, capture_output=True,
+                         text=True).stdout.split()
+    got = np.array([float.fromhex(s) for s in out], dtype=np.float32)
+    want = np.concatenate([a.ravel() for a in export.as_roles(model, arrays)])
+    np.testing.assert_array_equal(got, want)
+
+
 @pytest.mark.parametrize("model", ["rnn", "esn"])
 def test_committed_artifacts_consistent(model):
     d = export.model_dir(model)
@@ -122,8 +177,10 @@ def test_committed_artifacts_consistent(model):
         pytest.skip(f"artifacts/{model} not exported yet")
     arrays = export.load_weights(model)
     parsed = export.parse_header(d / "weights.h")
+    from_bin = export.read_bin(model, d / "weights.bin")
     for k, a in arrays.items():
         np.testing.assert_array_equal(parsed[k], a)
+        np.testing.assert_array_equal(from_bin[k], a)
     g = export.load_golden(d / "golden")
     assert len(g["classes"]) == export.GOLDEN_N
     W = [a.astype(np.float64) for a in export.as_roles(model, arrays)]

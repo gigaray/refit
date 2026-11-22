@@ -4,6 +4,7 @@ Writes, for model in {"rnn", "esn"}:
 
     artifacts/<model>/weights.npz         float32 arrays, spec names
     artifacts/<model>/weights.h           static const float arrays, same names and shapes
+    artifacts/<model>/weights.bin         raw little-endian float32, all five arrays concatenated
     artifacts/<model>/golden/*.bin        little-endian float32 / int32, described by manifest.json
     artifacts/<model>/golden/manifest.json
 
@@ -135,6 +136,32 @@ def parse_header(path: Path) -> dict[str, np.ndarray]:
     return out
 
 
+# ---------------------------------------------------------------- raw binary
+
+
+def write_bin(model: str, arrays: dict, path: Path) -> None:
+    """All five arrays as raw little-endian float32, concatenated in spec order, each row-major.
+
+    Order (ESN names): W_in, W_res, b_res, W_out, b_out; 4,934 floats for N_h=64, N_in=6, N_out=6.
+    No header: this is what arm/esn_arm.cpp load_weights_binary reads.
+    """
+    arrays = check_arrays(model, arrays)
+    flat = np.concatenate([a.ravel(order="C") for a in as_roles(model, arrays)])
+    np.ascontiguousarray(flat, dtype="<f4").tofile(path)
+
+
+def read_bin(model: str, path: Path, n_in=data.N_IN, n_h=64, n_out=data.N_CLASSES) -> dict[str, np.ndarray]:
+    """Inverse of write_bin; raises if the file size does not match the expected shapes."""
+    flat = np.fromfile(path, dtype="<f4").astype(np.float32)
+    shapes = expected_shapes(n_in=n_in, n_h=n_h, n_out=n_out)
+    sizes = [int(np.prod(shapes[r])) for r in ROLES]
+    if flat.size != sum(sizes):
+        raise ValueError(f"{path}: {flat.size} floats, expected {sum(sizes)}")
+    parts = np.split(flat, np.cumsum(sizes)[:-1])
+    return {name: part.reshape(shapes[role])
+            for name, role, part in zip(ARRAY_NAMES[model], ROLES, parts)}
+
+
 # ---------------------------------------------------------------- golden vectors
 
 
@@ -204,7 +231,8 @@ def write_golden(model: str, arrays: dict, U_test: np.ndarray, out_dir: Path,
         "initial_state": "zeros",
         "files": files,
         "weights": {name: {"file": f"../{name}", "sha256": _sha256(out_dir.parent / name)}
-                    for name in ("weights.npz", "weights.h") if (out_dir.parent / name).is_file()},
+                    for name in ("weights.npz", "weights.h", "weights.bin")
+                    if (out_dir.parent / name).is_file()},
         "norm": {"file": Path(_relpath(norm_path, out_dir)).as_posix(),
                  "sha256": _sha256(norm_path) if Path(norm_path).is_file() else None},
         "source_commit": _git_commit(),
@@ -237,12 +265,13 @@ def load_golden(golden_dir: Path) -> dict[str, np.ndarray]:
 
 def export_model(model: str, arrays: dict, U_test: np.ndarray, out_root: Path = data.ARTIFACTS_DIR,
                  n_golden: int = GOLDEN_N, norm_path: Path = data.NORM_PATH) -> Path:
-    """Write weights.npz, weights.h and golden/ for `model`. Returns the model directory."""
+    """Write weights.npz, weights.h, weights.bin and golden/ for `model`. Returns the model directory."""
     arrays = check_arrays(model, arrays)
     d = model_dir(model, out_root)
     d.mkdir(parents=True, exist_ok=True)
     np.savez(d / "weights.npz", **arrays)
     write_header(model, arrays, d / "weights.h")
+    write_bin(model, arrays, d / "weights.bin")
     write_golden(model, arrays, U_test, d / "golden", n=n_golden, norm_path=norm_path)
     return d
 
@@ -253,7 +282,7 @@ def load_weights(model: str, root: Path = data.ARTIFACTS_DIR) -> dict[str, np.nd
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Re-export header and golden vectors from weights.npz")
+    ap = argparse.ArgumentParser(description="Re-export header, weights.bin and golden vectors from weights.npz")
     ap.add_argument("model", choices=sorted(ARRAY_NAMES))
     args = ap.parse_args()
     arrays = load_weights(args.model)
