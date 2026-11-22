@@ -13,13 +13,16 @@ in place of its stub.
   `weights.bin`.
 - `run_hls.tcl`: csim → csynth → cosim for each variant, into `build/hls_readout/readout_v<N>/`.
 
-## Pass criteria (provisional until spec §6 thresholds are set)
+## Pass criteria
+
+The testbench converts golden floats to fixed point with `AP_RND`/`AP_SAT` (spec §5).
 
 1. Predicted class equals the golden class on all 64 windows.
 2. Kernel logits match a double-precision sum over the same quantized inputs within
    `N_H · 2^-22` (one `accum_t` truncation per product). This checks the kernel itself.
+3. max |z_hw − z_ref| against the float golden logits ≤ 2e-2 (spec §6 golden-set threshold).
 
-Reported only: max |z_hw − z_ref| against the float golden logits, and the smallest top-1/top-2 margin.
+Reported only: the smallest top-1/top-2 margin.
 
 Each product is truncated once to `accum_t`; the sum is then exact, so every variant gives
 bit-identical logits.

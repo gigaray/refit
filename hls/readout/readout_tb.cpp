@@ -4,13 +4,17 @@
 // Reads golden/final_state.bin, golden/logits.bin, golden/classes.bin and
 // W_out / b_out from weights.bin (spec section 4 layout).
 //
-// Pass criteria (spec section 6 numerical thresholds are still TBD):
+// Float -> fixed conversions round to nearest and saturate (spec section 5:
+// AP_RND, AP_SAT), the same rule python/fixedpoint.py and the export use.
+//
+// Pass criteria:
 //   1. predicted class == golden class on every window;
 //   2. kernel logits match a double-precision reference computed from the
 //      same quantized inputs within N_H * 2^-22 (one accum_t LSB of
-//      truncation per product). This checks the kernel, not quantization.
-// Reported only: max |z_hw - z_ref| vs. the float golden logits and the
-// smallest top-1/top-2 logit margin.
+//      truncation per product). This checks the kernel, not quantization;
+//   3. max |z_hw - z_ref| vs. the float golden logits <= 2e-2 (spec section 6
+//      golden-set threshold for logits).
+// Reported only: the smallest top-1/top-2 logit margin.
 
 #include <cmath>
 #include <cstdio>
@@ -47,8 +51,11 @@ int main(int argc, char **argv) {
     std::vector<int> cls(N);
     for (int n = 0; n < N; n++) std::memcpy(&cls[n], &cls_f[n], sizeof(int));
 
-    // Quantize weights with the default ap_fixed conversion (AP_TRN, AP_WRAP),
-    // after checking nothing would wrap.
+    // Quantize weights per spec section 5 (round to nearest, saturate), after
+    // checking the range fits (saturation would hide a type that is too narrow).
+    typedef ap_fixed<weight_t::width, weight_t::iwidth, AP_RND, AP_SAT> weight_cvt_t;
+    typedef ap_fixed<bias_t::width, bias_t::iwidth, AP_RND, AP_SAT> bias_cvt_t;
+    typedef ap_fixed<state_t::width, state_t::iwidth, AP_RND, AP_SAT> state_cvt_t;
     static weight_t W_out[N_OUT][N_H];
     static bias_t b_out[N_OUT];
     float w_absmax = 0.0f;
@@ -56,11 +63,11 @@ int main(int argc, char **argv) {
         for (int j = 0; j < N_H; j++) {
             float w = wts[off_wout + size_t(i) * N_H + j];
             w_absmax = std::fmax(w_absmax, std::fabs(w));
-            W_out[i][j] = w;
+            W_out[i][j] = weight_cvt_t(w);
         }
         float b = wts[off_wout + size_t(N_OUT) * N_H + i];
         w_absmax = std::fmax(w_absmax, std::fabs(b));
-        b_out[i] = b;
+        b_out[i] = bias_cvt_t(b);
     }
     if (w_absmax >= 2.0f) {
         std::printf("ERROR: max |W_out|,|b_out| = %g does not fit ap_fixed<16,2>\n", w_absmax);
@@ -68,12 +75,13 @@ int main(int argc, char **argv) {
     }
 
     const double tol_kernel = N_H * std::ldexp(1.0, -22);
+    const double tol_float = 2e-2;  // spec section 6, golden-set logits
     int class_match = 0, class_match_ref = 0;
     double err_kernel = 0.0, err_float = 0.0, min_margin = 1e30;
 
     for (int n = 0; n < N; n++) {
         state_t x[N_H];
-        for (int j = 0; j < N_H; j++) x[j] = xs[size_t(n) * N_H + j];
+        for (int j = 0; j < N_H; j++) x[j] = state_cvt_t(xs[size_t(n) * N_H + j]);
 
         logit_t z_hw[N_OUT];
         class_t c_hw = readout_kernel(x, z_hw, W_out, b_out);
@@ -108,10 +116,11 @@ int main(int argc, char **argv) {
     std::printf("golden argmax check  : %d / %d (classes.bin vs argmax(logits.bin))\n", class_match_ref, N);
     std::printf("max |z_hw - z_fxref| : %.3e (limit %.3e, kernel vs. double on quantized inputs)\n",
                 err_kernel, tol_kernel);
-    std::printf("max |z_hw - z_ref|   : %.3e (vs. float golden logits; reported, threshold TBD)\n", err_float);
+    std::printf("max |z_hw - z_ref|   : %.3e (limit %.0e, vs. float golden logits, spec section 6)\n",
+                err_float, tol_float);
     std::printf("min top1-top2 margin : %.4f (hw logits)\n", min_margin);
 
-    bool pass = (class_match == N) && (err_kernel <= tol_kernel);
+    bool pass = (class_match == N) && (err_kernel <= tol_kernel) && (err_float <= tol_float);
     std::printf("%s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

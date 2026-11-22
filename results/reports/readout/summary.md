@@ -29,14 +29,18 @@ Revisit once the reservoir kernel's latency is known.
 
 ## Numerical check (csim and cosim give identical output; all variants bit-identical)
 
+Testbench converts floats with `AP_RND`/`AP_SAT` (spec §5) and enforces the spec §6 logit threshold.
+Re-checked 2026-11-21 after task 3.1's real `tanh_lut` landed in `refit_common.h`: all three variants
+still pass csim and cosim with the same csynth estimates.
+
 | metric | value |
 |---|---|
 | class agreement vs. `classes.bin` | 64 / 64 |
-| max \|z_hw − z_fxref\| (double on the same quantized inputs) | 8.818e-06 (limit N_H·2⁻²² = 1.526e-05) |
-| max \|z_hw − z_ref\| (vs. float golden logits) | 4.768e-04 (threshold TBD, spec §6) |
-| smallest top-1/top-2 logit margin | 0.6453 |
+| max \|z_hw − z_fxref\| (double on the same quantized inputs) | 8.795e-06 (limit N_H·2⁻²² = 1.526e-05) |
+| max \|z_hw − z_ref\| (vs. float golden logits) | 4.723e-04 (limit 2e-2, spec §6) |
+| smallest top-1/top-2 logit margin | 0.6455 |
 
-The float error comes from quantizing `W_out`, `b_out` and `x[T]` to `ap_fixed<16,2>` by truncation.
+The float error comes from rounding `W_out`, `b_out` and `x[T]` to `ap_fixed<16,2>`.
 These are RNN weights and RNN final states; the ESN numbers are to be added when
 `artifacts/esn/golden/` exists (`REFIT_MODEL_DIR=.../artifacts/esn`).
 
