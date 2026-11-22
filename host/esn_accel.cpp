@@ -9,6 +9,7 @@
 #include <sys/mman.h>
 #include <sys/time.h>
 #include <errno.h>
+#include <math.h>
 
 // ============================================================================
 // Helper functions
@@ -21,10 +22,16 @@ static double get_time_ms() {
 }
 
 // Convert float32 to 16-bit fixed-point (ap_fixed<16,5> for inputs)
+// Spec section 5: float -> fixed conversions round to nearest and saturate.
+// lrintf uses the default round-half-to-even mode, i.e. ap_fixed<16,5,AP_RND_CONV,AP_SAT>,
+// which is what python/fixedpoint.py models. A plain C cast truncates toward zero and
+// wraps on overflow, which nearly doubles the mean state error.
 static uint16_t float_to_fixed16_5(float value) {
     // ap_fixed<16,5>: 1 sign + 4 integer + 11 fractional bits
-    int16_t fixed = (int16_t)(value * (1 << 11));
-    return (uint16_t)fixed;
+    long q = lrintf(value * (float)(1 << 11));  // exact scaling by a power of two
+    if (q > 32767) q = 32767;
+    if (q < -32768) q = -32768;
+    return (uint16_t)(int16_t)q;
 }
 
 // Convert 16-bit fixed-point (ap_fixed<32,10>) to float32 for logits

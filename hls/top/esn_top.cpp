@@ -78,7 +78,7 @@ class_t readout_kernel(
     }
 
     // Argmax
-    return class_t(argmax(logits));
+    return class_t(argmax<logit_t, N_OUT>(logits));
 }
 
 // ============================================================================
