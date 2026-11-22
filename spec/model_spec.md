@@ -134,7 +134,9 @@ Export to `artifacts/<model>/`:
 
 - `weights.npz`: float32 arrays named as above, for Python.
 - `weights.h`: generated C header with `static const float` arrays, the same names and shapes, for
-  ARM and HLS C simulation. Fixed-point versions are produced by casting the floats.
+  ARM and HLS C simulation. Fixed-point versions are produced by converting the floats with `AP_RND`,
+  `AP_SAT` (section 5), e.g. through a conversion-only `ap_fixed<W, I, AP_RND, AP_SAT>` typedef. A plain
+  cast to the datapath types truncates and does not match `python/fixedpoint.py`.
 - `weights.bin`: the same five arrays as raw little-endian float32, no header, concatenated in table
   order (input, recurrent, state bias, readout, readout bias), each row-major. 4,934 floats
   (19,736 bytes) for N_h = 64, N_in = 6, N_out = 6. Read at run time by `arm/esn_arm.cpp`
@@ -154,7 +156,8 @@ quantization simulation of the trained RNN). Formats were chosen on validation. 
 195k conversions and 2k accumulations).
 
 **Rule:** every float → fixed conversion (weights at export, inputs on the host) rounds to nearest and
-saturates. The datapath keeps the `ap_fixed` defaults `AP_TRN` / `AP_WRAP`, so the MAC loop has no
+saturates. Weights break ties upward (`AP_RND`); host inputs use `lrintf`, which breaks ties to even
+(`AP_RND_CONV`). `python/fixedpoint.py` models each exactly; the two differ only on exact ties. The datapath keeps the `ap_fixed` defaults `AP_TRN` / `AP_WRAP`, so the MAC loop has no
 rounding or saturation logic.
 
 | quantity | type (`refit_common.h`) | measured max \|·\| (RNN, fit split) | notes |
@@ -218,3 +221,5 @@ Three checks, each reported separately:
 - 2026-11-21: section 4 adds `weights.bin` (raw float32 for the ARM loader).
 - 2026-11-21: sections 5 and 6 filled in from plan tasks 2.1/2.2 (tanh LUT design, fixed-point types,
   rounding rule, numerical thresholds, bit-exact check against `python/fixedpoint.py`).
+- 2026-11-21: section 4 weight conversion says `AP_RND`/`AP_SAT` (was "casting", which truncates);
+  section 5 states the tie rule per conversion (weights `AP_RND`, host inputs `AP_RND_CONV`).
