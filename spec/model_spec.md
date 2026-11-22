@@ -135,6 +135,10 @@ Export to `artifacts/<model>/`:
 - `weights.npz`: float32 arrays named as above, for Python.
 - `weights.h`: generated C header with `static const float` arrays, the same names and shapes, for
   ARM and HLS C simulation. Fixed-point versions are produced by casting the floats.
+- `weights.bin`: the same five arrays as raw little-endian float32, no header, concatenated in table
+  order (input, recurrent, state bias, readout, readout bias), each row-major. 4,934 floats
+  (19,736 bytes) for N_h = 64, N_in = 6, N_out = 6. Read at run time by `arm/esn_arm.cpp`
+  `load_weights_binary`.
 - `golden/`: N test windows (PROPOSED N = 64, the first 64 test windows in file order). Contents:
   normalized inputs `[N][T][N_in]`, final states `[N][N_h]`, logits `[N][N_out]`, predicted classes
   `[N]`, plus the state after step 1 (`[N][N_h]`) for testing the single-step kernel. Each array is a
@@ -182,3 +186,4 @@ Two kinds of agreement are tracked separately:
 - 2026-11-10: first draft (Ronnie). Sections 3–6 are open for team review.
 - 2026-11-16: section 1 input channels `body_acc_*` → `total_acc_*` (gravity needed for static postures;
   evidence above). Section 4: `norm.json` is shared, not per model. Section 5: measured input range.
+- 2026-11-21: section 4 adds `weights.bin` (raw float32 for the ARM loader).
