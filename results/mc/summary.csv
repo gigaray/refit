@@ -1,0 +1,2 @@
+model,n_in,n_h,test_n,accuracy,macro_f1,params_trainable,params_total,macs_per_window,latency_median_us,latency_p25_us,latency_p75_us,latency_p5_us,latency_p95_us
+rnn,6,64,2947,0.8571,0.8553,4934,4934,573824,307.7,305.8,312.9,304.1,365.2

@@ -1,0 +1,136 @@
+{
+  "task": "1.6 MC comparison (matched hidden size)",
+  "split": "test",
+  "seed": null,
+  "accuracy_from": "metrics.forward_batch, float32 exported weights (same as rnn.py final)",
+  "latency_label": "host-CPU measurement of the float32 NumPy reference loop (metrics.forward_window), batch 1; not an ARM or FPGA number",
+  "timing_settings": {
+    "warmup": 50,
+    "repeats": 5,
+    "blas_threads": 1
+  },
+  "source_commit": "124c3578d47f75c082e9306cf8bbff93959ab503",
+  "models": [
+    {
+      "model": "rnn",
+      "dims": {
+        "n_in": 6,
+        "n_h": 64,
+        "n_out": 6,
+        "T": 128
+      },
+      "test": {
+        "n": 2947,
+        "accuracy": 0.8571428571428571,
+        "macro_f1": 0.8552683295786391,
+        "per_class_f1": [
+          0.8851485148514852,
+          0.8286544046466602,
+          0.8244084682440846,
+          0.8050930460333007,
+          0.8159509202453987,
+          0.9723546234509056
+        ],
+        "confusion": [
+          [
+            447,
+            25,
+            22,
+            2,
+            0,
+            0
+          ],
+          [
+            9,
+            428,
+            30,
+            2,
+            0,
+            2
+          ],
+          [
+            37,
+            52,
+            331,
+            0,
+            0,
+            0
+          ],
+          [
+            9,
+            24,
+            0,
+            411,
+            47,
+            0
+          ],
+          [
+            12,
+            6,
+            0,
+            115,
+            399,
+            0
+          ],
+          [
+            0,
+            27,
+            0,
+            0,
+            0,
+            510
+          ]
+        ]
+      },
+      "params": {
+        "trainable": 4934,
+        "total": 4934
+      },
+      "macs": {
+        "recurrent_per_step": 4096,
+        "input_per_step": 384,
+        "recurrent_path_per_step": 4480,
+        "recurrent_path_per_window": 573440,
+        "readout_per_window": 384,
+        "total_per_window": 573824,
+        "tanh_per_step": 64,
+        "tanh_per_window": 8192
+      },
+      "latency_us": {
+        "unit": "us per window (batch 1)",
+        "n_windows": 2947,
+        "repeats": 5,
+        "warmup": 50,
+        "median": 307.7,
+        "p25": 305.8,
+        "p75": 312.9,
+        "iqr": 7.099999999999966,
+        "p5": 304.1,
+        "p95": 365.2,
+        "min": 302.2,
+        "mean": 316.9487003732609,
+        "std": 31.012027081870144,
+        "machine": {
+          "platform": "Windows-11-10.0.26300-SP0",
+          "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+          "python": "3.12.0",
+          "numpy": "2.5.4",
+          "blas": [
+            {
+              "internal_api": "openblas",
+              "version": "0.3.34.106.0",
+              "num_threads": 1
+            },
+            {
+              "internal_api": "openblas",
+              "version": "0.3.31.dev",
+              "num_threads": 1
+            }
+          ],
+          "blas_threads_limit": 1
+        }
+      },
+      "weights_npz_sha256": "f89f0e618c99b066e9e37cbc5d7fd6263b8fcb89f1b97245e7216071cd53d218"
+    }
+  ]
+}
