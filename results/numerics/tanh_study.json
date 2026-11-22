@@ -1,0 +1,33 @@
+{
+  "seed": 2101,
+  "accum": "ap_fixed<32,10>",
+  "state": "ap_fixed<16,2>",
+  "recommended": {
+    "step_log2": 6,
+    "range": 8.0,
+    "entry_F": 16,
+    "x_F": 20,
+    "out_q": "RND"
+  },
+  "rnn_weighted": true,
+  "csynth": {
+    "tanh_lut (this design)": {
+      "latency": 4,
+      "ii": 1,
+      "lut": 318,
+      "ff": 230,
+      "dsp": 1,
+      "bram18": 1,
+      "clock_ns": 3.489
+    },
+    "hls::tanh (CORDIC)": {
+      "latency": 87,
+      "ii": 1,
+      "lut": 16680,
+      "ff": 11535,
+      "dsp": 8,
+      "bram18": 0,
+      "clock_ns": 7.25
+    }
+  }
+}
