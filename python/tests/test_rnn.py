@@ -1,6 +1,7 @@
 """Tests for python/rnn.py: export mapping and NumPy/PyTorch parity."""
 
 import numpy as np
+import pytest
 import torch
 
 import data
@@ -54,3 +55,37 @@ def test_training_smoke():
 def test_grid_has_eight_configs():
     cfgs = rnn.grid_configs(max_epochs=10, patience=3, seed=0)
     assert len(cfgs) == 8 and len({c.name for c in cfgs}) == 8
+
+
+def _logits(n=200, seed=0):
+    z = np.random.default_rng(seed).standard_normal((n, data.N_CLASSES)).astype(np.float32)
+    z[np.arange(n), np.argmax(z, axis=1)] += 1.0  # clear winner: small noise cannot flip a class
+    return z
+
+
+def test_parity_roundoff_outside_golden_is_reported_not_fatal():
+    z = _logits()
+    z_np = z + 1e-6
+    z_np[95, 0] += 2e-3  # one sensitive window after the golden set, like test window 95
+    r = rnn.parity_check(z, z_np, n_golden=64)
+    assert r["class_changes"] == [] and r["windows_over_limit"] == [95]
+    assert r["max_abs_logit_diff"] > 1e-3 and r["golden_max_abs_logit_diff"] < 1e-5
+
+
+def test_parity_fails_on_golden_mismatch_or_class_change():
+    z = _logits()
+    bad = z.copy()
+    bad[10, 0] += 2e-3  # inside the golden windows
+    with pytest.raises(RuntimeError, match="golden"):
+        rnn.parity_check(z, bad, n_golden=64)
+    flip = z.copy()
+    c = int(np.argmax(z[150]))
+    flip[150, (c + 1) % data.N_CLASSES] = z[150, c] + 1.0  # outside golden, but the class changes
+    with pytest.raises(RuntimeError, match=r"class differs on test windows \[150\]"):
+        rnn.parity_check(z, flip, n_golden=64)
+
+
+def test_environment_records_cpu_and_threads():
+    env = rnn._environment()
+    assert env["cpu_model"] and env["logical_cpus"] >= 1 and env["torch_threads"] >= 1
+    assert {"torch_interop_threads", "blas", "processor", "python", "numpy", "torch"} <= set(env)

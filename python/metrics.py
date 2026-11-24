@@ -11,7 +11,9 @@ Model-agnostic: everything takes predictions, weight arrays, or a NumPy forward 
 
 from __future__ import annotations
 
+import os
 import platform
+import sys
 import time
 from typing import Callable, Iterable, Mapping
 
@@ -104,13 +106,38 @@ def forward_batch(W_in, W_rec, b, W_out, b_out, U):
 # ---------------------------------------------------------------- latency
 
 
+def cpu_model() -> str:
+    """Readable CPU name, e.g. "AMD Ryzen 7 9800X3D 8-Core Processor" (platform.processor() as fallback)."""
+    try:
+        if sys.platform == "win32":
+            import winreg
+            key = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as k:
+                return str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).strip()
+        if sys.platform.startswith("linux"):
+            with open("/proc/cpuinfo", encoding="utf-8") as f:
+                for line in f:
+                    if line.lower().startswith("model name"):
+                        return line.split(":", 1)[1].strip()
+        if sys.platform == "darwin":
+            import subprocess
+            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                  text=True, check=True).stdout.strip()
+    except Exception:  # best effort: never fail a run over a label
+        pass
+    return platform.processor() or platform.machine()
+
+
 def machine_info(blas_threads: int | None = None) -> dict:
+    """Where a result was produced: CPU model, logical CPU count, BLAS threads, library versions."""
     blas = [
         {k: d.get(k) for k in ("internal_api", "version", "num_threads")}
         for d in threadpool_info()
         if d.get("user_api") == "blas"
     ]
     return {
+        "cpu_model": cpu_model(),
+        "logical_cpus": os.cpu_count(),
         "platform": platform.platform(),
         "processor": platform.processor(),
         "python": platform.python_version(),

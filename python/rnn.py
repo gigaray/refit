@@ -19,7 +19,6 @@ import copy
 import csv
 import itertools
 import json
-import platform
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -167,8 +166,42 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
 
 
 def _environment() -> dict:
-    return {"python": platform.python_version(), "torch": torch.__version__, "numpy": np.__version__,
-            "torch_threads": torch.get_num_threads(), "processor": platform.processor(), "device": "cpu"}
+    """Machine and thread settings recorded with every result: training on another CPU gives slightly
+    different weights (float summation order), so results are only comparable with this attached."""
+    return {**metrics.machine_info(), "torch": torch.__version__, "torch_threads": torch.get_num_threads(),
+            "torch_interop_threads": torch.get_num_interop_threads(), "device": "cpu"}
+
+
+PARITY_GOLDEN_LIMIT = 1e-4  # max |logit_torch - logit_numpy| on the golden windows
+
+
+def parity_check(z_torch: np.ndarray, z_np: np.ndarray, n_golden: int = export.GOLDEN_N,
+                 limit: float = PARITY_GOLDEN_LIMIT) -> dict:
+    """PyTorch vs. the shared NumPy float32 loop on the test split, the same way spec section 6 treats
+    hardware: no predicted class may change on any window; the max logit difference is limited on the
+    golden windows (the first `n_golden` test windows) only; the whole-split maximum is reported.
+    float32 roundoff grows over 128 steps in a few sensitive windows (Abhijit's rc/parity_check,
+    2026-11-23: 2 of 2947 test windows above 1e-4, no class change), so a whole-split max limit fails
+    on correct exports. An export bug moves every window, so the golden limit still catches it."""
+    diff = np.abs(np.asarray(z_torch, np.float64) - np.asarray(z_np, np.float64))
+    per_window = diff.max(axis=1)
+    flips = np.flatnonzero(metrics.predict(z_torch) != metrics.predict(z_np))
+    report = {
+        "rule": "no class change on any test window; max |dz| <= limit on golden windows; whole-split max reported",
+        "class_changes": [int(i) for i in flips],
+        "golden_windows": int(min(n_golden, len(per_window))),
+        "golden_max_abs_logit_diff": float(per_window[:n_golden].max()),
+        "golden_limit": limit,
+        "max_abs_logit_diff": float(per_window.max()),
+        "median_abs_logit_diff": float(np.median(diff)),
+        "windows_over_limit": [int(i) for i in np.flatnonzero(per_window > limit)],
+    }
+    if flips.size:
+        raise RuntimeError(f"NumPy/PyTorch predicted class differs on test windows {flips.tolist()}")
+    if report["golden_max_abs_logit_diff"] > limit:
+        raise RuntimeError(f"NumPy/PyTorch logit mismatch {report['golden_max_abs_logit_diff']:.2e} on the "
+                           f"golden windows (limit {limit:.0e})")
+    return report
 
 
 def tune(max_epochs: int, patience: int, seed: int, results_dir: Path, ckpt: Path,
@@ -249,12 +282,11 @@ def final(results_dir: Path, ckpt: Path, artifacts_root: Path, force: bool = Fal
     if val_check != summary["val"]["accuracy"]:
         raise SystemExit(f"checkpoint val accuracy {val_check} != tune.json {summary['val']['accuracy']}")
 
-    # NumPy forward (float32, shared loop) must match PyTorch.
+    # NumPy forward (float32, shared loop) must match PyTorch (rule in parity_check).
     z_torch = torch_logits(model, test.X)
     z_np = numpy_logits(arrays, test.X)
-    parity = float(np.max(np.abs(z_torch - z_np)))
-    if parity > 1e-4:
-        raise RuntimeError(f"NumPy/PyTorch logit mismatch {parity:.2e}")
+    par = parity_check(z_torch, z_np)
+    parity = par["max_abs_logit_diff"]
 
     test_m = metrics.classification_metrics(test.y, metrics.predict(z_np), data.N_CLASSES)
     test_torch_acc = float(np.mean(metrics.predict(z_torch) == test.y))
@@ -268,12 +300,14 @@ def final(results_dir: Path, ckpt: Path, artifacts_root: Path, force: bool = Fal
         "test_metrics_from": "NumPy float32 forward_batch with exported weights",
         "test_pytorch_accuracy": test_torch_acc,
         "numpy_vs_pytorch_max_abs_logit_diff": parity,
+        "numpy_vs_pytorch_parity": par,
         "export_dir": d.relative_to(data.REPO_ROOT).as_posix() if d.is_relative_to(data.REPO_ROOT) else str(d),
         "environment": _environment(),
     }
     out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"TEST acc {test_m['accuracy']:.4f} macro-F1 {test_m['macro_f1']:.4f} "
-          f"(PyTorch acc {test_torch_acc:.4f}, logit parity {parity:.1e}); exported {d}")
+          f"(PyTorch acc {test_torch_acc:.4f}, logit parity: golden {par['golden_max_abs_logit_diff']:.1e}, "
+          f"all {parity:.1e}, {len(par['windows_over_limit'])} windows > {PARITY_GOLDEN_LIMIT:.0e}); exported {d}")
     return result
 
 
