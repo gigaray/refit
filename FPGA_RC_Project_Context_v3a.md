@@ -14,7 +14,7 @@ I have extensive C programming, embedded software, and system-architecture exper
 
 **Working title:** FPGA-Accelerated Reservoir Computing for Temporal Inference.
 
-**Team:** Three students total, all in a similar graduate program; all three should gain meaningful, hands-on experience with the KR260. **Time remaining:** Approximately five weeks as of October 24, 2026. **Platform:** AMD Kria KR260 Robotics Starter Kit. **Tools:** AMD Vivado and Vitis HLS 2026.1.1. **Primary RC model:** Echo State Network (ESN). **Comparison model:** Vanilla RNN. **Course focus:** Inference, not FPGA-based training.
+**Team:** Three students total, all in a similar graduate program; all three should gain meaningful, hands-on experience with the KR260. **Time remaining:** Approximately five weeks as of October 24, 2026. **Platform:** AMD Kria KR260 Robotics Starter Kit. **Tools:** AMD Vivado and Vitis HLS 2026.1. **Primary RC model:** Echo State Network (ESN). **Comparison model:** Vanilla RNN. **Course focus:** Inference, not FPGA-based training.
 
 Temporal inference from inertial and other sensor data is relevant to motion understanding, embedded monitoring, and robotics. Advances in soft and humanoid robotics increasingly draw on human demonstrations, motion capture, and simulation to develop locomotion and manipulation skills, motivating efficient interpretation of dynamic sensor streams. This project addresses a small but relevant part of that larger endeavor: efficient temporal inference on resource-constrained hardware; it does not attempt to train humanoid robots.
 
