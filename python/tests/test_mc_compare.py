@@ -40,3 +40,33 @@ def test_run_writes_tables_and_figures(tmp_path):
     for f in ["per_class_f1.csv", "confusion_esn.csv", "confusion_rnn.csv", "figures/summary.png",
               "figures/confusion_esn.png", "figures/confusion_rnn.png"]:
         assert (out / f).stat().st_size > 0
+
+
+def _fake_splits(n=12, T=data.T, seed=5):
+    rng = np.random.default_rng(seed)
+    out = {}
+    for name in ("fit", "val", "test"):
+        X = rng.standard_normal((n, T, data.N_IN)).astype(np.float32)
+        out[name] = data.Split(name, X, rng.integers(0, data.N_CLASSES, n), np.ones(n, dtype=np.int64))
+    return out, {}
+
+
+def test_cli_artifacts_option_reads_and_writes_next_to_that_dir(tmp_path, monkeypatch):
+    # A dry-run export under build/<x>/artifacts must land in build/<x>/results/mc, never in results/mc.
+    root = tmp_path / "dryrun" / "artifacts"
+    norm = tmp_path / "norm.json"
+    norm.write_text("{}", encoding="utf-8")
+    splits, _ = _fake_splits()
+    export.export_model("esn", _random_arrays("esn", seed=7), splits["test"].X, out_root=root, n_golden=2,
+                        norm_path=norm)
+    monkeypatch.setattr(data, "load_splits", lambda *a, **k: _fake_splits())
+    monkeypatch.setattr(mc_compare, "TIMING", {"warmup": 1, "repeats": 1, "blas_threads": 1})
+
+    mc_compare.main(["--artifacts", str(root), "--repeats", "1"])
+
+    out = tmp_path / "dryrun" / "results" / "mc"
+    summary = json.loads((out / "summary.json").read_text())
+    assert [m["model"] for m in summary["models"]] == ["esn"]  # found via available_models(root)
+    assert summary["artifacts"] == root.resolve().as_posix()
+    assert (out / "figures" / "confusion_esn.png").stat().st_size > 0
+    assert mc_compare.out_dir_for(data.ARTIFACTS_DIR) == mc_compare.OUT_DIR  # default unchanged

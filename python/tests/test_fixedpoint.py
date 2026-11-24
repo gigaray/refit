@@ -1,5 +1,6 @@
 """Tests for python/fixedpoint.py (ap_fixed emulation, tanh models, window model)."""
 
+import json
 import re
 from dataclasses import replace
 
@@ -180,3 +181,33 @@ def test_float_reference_reproduces_golden_vectors():
     ref = fp.run_float(roles, g["inputs"])
     assert np.abs(ref["x_T"] - g["final_state"]).max() < 1e-6
     assert np.abs(ref["z"] - g["logits"]).max() < 1e-5
+
+
+def test_cli_artifacts_option_reads_and_writes_next_to_that_dir(tmp_path, monkeypatch):
+    # fixedpoint.py --model esn --artifacts <dir>: weights from <dir>/esn, outputs in <dir>/../results/numerics.
+    import export
+    rng = np.random.default_rng(11)
+    names = export.ARRAY_NAMES["esn"]
+    arrays = {n: (0.5 * a).astype(np.float32) for n, a in zip(names, _random_roles(rng))}
+    root = tmp_path / "dryrun" / "artifacts"
+    norm = tmp_path / "norm.json"
+    norm.write_text("{}", encoding="utf-8")
+
+    def fake_splits(*a, **k):
+        r = np.random.default_rng(12)
+        return {s: data.Split(s, r.standard_normal((6, 12, 6)).astype(np.float32), r.integers(0, 6, 6),
+                              np.ones(6, dtype=np.int64)) for s in ("fit", "val", "test")}, {}
+
+    export.export_model("esn", arrays, fake_splits()[0]["test"].X, out_root=root, n_golden=2, norm_path=norm)
+    monkeypatch.setattr(data, "load_splits", fake_splits)
+    monkeypatch.setattr(fp, "candidate_configs", lambda ranges: [fp.recommended_config(ranges)])
+
+    fp.main(["--model", "esn", "--artifacts", str(root)])
+
+    out = tmp_path / "dryrun" / "results" / "numerics"
+    meta = json.loads((out / "quant_esn.json").read_text())
+    assert meta["artifacts"] == root.resolve().as_posix()
+    assert meta["ranges"]["W_out"] == pytest.approx(float(np.abs(arrays["W_out"]).max()))
+    assert f"--artifacts {root.resolve().as_posix()}" in (out / "quant_esn.md").read_text()
+    fp.main(["--model", "esn", "--artifacts", str(root), "--report-only"])  # reads back from the same dir
+    assert fp.out_dir_for(fp.ARTIFACTS_DIR) == fp.OUT_DIR == fp.out_dir_for(data.ARTIFACTS_DIR)

@@ -18,6 +18,10 @@ Latency is a host-CPU measurement of the float NumPy reference loop (not ARM, no
 Usage:
     python python/mc_compare.py            # all exported models
     python python/mc_compare.py rnn        # just these
+    python python/mc_compare.py --artifacts build/esn_dryrun/artifacts   # models exported elsewhere
+
+Outputs go to <artifacts>/../results/mc/, i.e. results/mc/ for the repo's artifacts/; a dry-run export
+under build/ therefore never overwrites the committed results.
 """
 
 from __future__ import annotations
@@ -39,6 +43,19 @@ import export  # noqa: E402
 import metrics  # noqa: E402
 
 OUT_DIR = data.REPO_ROOT / "results" / "mc"
+
+
+def out_dir_for(root: Path) -> Path:
+    """results/mc next to an artifacts dir: <root>/../results/mc (OUT_DIR for the repo's artifacts/)."""
+    return Path(root).resolve().parent / "results" / "mc"
+
+
+def _display(path: Path) -> str:
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(data.REPO_ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
 
 # Which arrays are trained: the ESN trains only its readout; the RNN trains everything.
 TRAINABLE = {"esn": ("W_out", "b_out"), "rnn": export.ARRAY_NAMES["rnn"]}
@@ -238,30 +255,36 @@ def run(models: list[str], X: np.ndarray, y: np.ndarray, out_dir: Path = OUT_DIR
                          "(metrics.forward_window), batch 1; not an ARM or FPGA number",
         "timing_settings": timing,
         "source_commit": export._git_commit(),
+        "artifacts": _display(root),
         "models": results,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return results
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("models", nargs="*", help="esn and/or rnn; default: every model exported under artifacts/")
     ap.add_argument("--repeats", type=int, default=TIMING["repeats"])
-    args = ap.parse_args()
+    ap.add_argument("--artifacts", type=Path, default=data.ARTIFACTS_DIR,
+                    help="directory holding <model>/weights.npz (default: artifacts/); "
+                         "results go to <artifacts>/../results/mc/")
+    args = ap.parse_args(argv)
     bad = set(args.models) - set(export.ARRAY_NAMES)
     if bad:
         ap.error(f"unknown model(s) {sorted(bad)}; choose from {sorted(export.ARRAY_NAMES)}")
-    models = args.models or available_models()
+    root = args.artifacts
+    models = args.models or available_models(root)
+    out_dir = out_dir_for(root)
     splits, _ = data.load_splits()
     test = splits["test"]
-    results = run(models, test.X, test.y, timing=dict(TIMING, repeats=args.repeats))
+    results = run(models, test.X, test.y, out_dir=out_dir, root=root, timing=dict(TIMING, repeats=args.repeats))
     for r in results:
         lat = r["latency_us"]
         print(f"{r['model']}: acc {r['test']['accuracy']:.4f}  macro-F1 {r['test']['macro_f1']:.4f}  "
               f"params {r['params']['trainable']}/{r['params']['total']}  "
               f"latency {lat['median']:.1f} us (IQR {lat['iqr']:.1f})")
-    print(f"wrote {OUT_DIR.relative_to(data.REPO_ROOT).as_posix()}/")
+    print(f"wrote {_display(out_dir)}/")
 
 
 if __name__ == "__main__":
