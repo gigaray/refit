@@ -71,18 +71,19 @@ void reservoir_kernel(
 
 void esn_accelerator(
     input_t input_window[T * N_IN],
-    class_t* predicted_class,
     logit_t logits[N_OUT],
-    volatile ap_uint<32>* control,
-    volatile ap_uint<32>* status
+    class_t* predicted_class
 ) {
     // AXI interface pragmas
-    #pragma HLS INTERFACE mode=m_axi port=input_window depth=768 bundle=gmem0
-    #pragma HLS INTERFACE mode=m_axi port=logits depth=6 bundle=gmem1
-    #pragma HLS INTERFACE mode=ap_none port=predicted_class
-    #pragma HLS INTERFACE mode=ap_none port=control
-    #pragma HLS INTERFACE mode=ap_none port=status
-    #pragma HLS INTERFACE mode=ap_ctrl_none port=return
+    // s_axilite for control registers and scalar I/O (auto-generates control block with offsets in xesn_accelerator_hw.h)
+    #pragma HLS INTERFACE mode=s_axilite port=input_window bundle=control
+    #pragma HLS INTERFACE mode=s_axilite port=logits bundle=control
+    #pragma HLS INTERFACE mode=s_axilite port=predicted_class bundle=control
+    #pragma HLS INTERFACE mode=s_axilite port=return bundle=control
+
+    // m_axi for bulk data transfers (input window and output logits via DDR)
+    #pragma HLS INTERFACE mode=m_axi port=input_window depth=768 bundle=gmem0 offset=slave
+    #pragma HLS INTERFACE mode=m_axi port=logits depth=6 bundle=gmem1 offset=slave
 
     // Internal state and weight storage
     static state_t x[N_H];
@@ -92,27 +93,8 @@ void esn_accelerator(
     // per cycle, so W_out is split cyclically by 8 here, where the array is declared in this design.
     #pragma HLS ARRAY_PARTITION variable=refit_W_out cyclic factor=8 dim=2
 
-    // Check control signals
-    ap_uint<32> ctrl = *control;
-    if (ctrl & CTRL_RESET) {
-        // Reset state
-        for (int i = 0; i < N_H; i++) {
-            #pragma HLS UNROLL
-            x[i] = state_t(0);
-        }
-        *status = STATUS_IDLE;
-        return;
-    }
-
-    if (!(ctrl & CTRL_START)) {
-        *status = STATUS_IDLE;
-        return;
-    }
-
-    // Mark busy
-    *status = 0;
-
     // Initialize state (spec: x[0] = 0)
+    // ap_ctrl_hs automatically handles start/done signaling
     INIT_LOOP: for (int i = 0; i < N_H; i++) {
         #pragma HLS UNROLL
         x[i] = state_t(0);
@@ -136,11 +118,7 @@ void esn_accelerator(
     }
 
     // Compute readout from final state
-    class_t pred_class = readout_kernel(x, logits, refit_W_out, refit_b_out);
+    *predicted_class = readout_kernel(x, logits, refit_W_out, refit_b_out);
 
-    // Write outputs
-    *predicted_class = pred_class;
-
-    // Mark done
-    *status = STATUS_DONE;
+    // ap_ctrl_hs automatically sets done when function returns
 }

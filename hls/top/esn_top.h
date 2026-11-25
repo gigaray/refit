@@ -20,18 +20,15 @@
 #define STATUS_IDLE 0x02
 
 // Top-level function: process one window and return predicted class
-// AXI interfaces will be configured in the HLS pragmas
+// Uses s_axilite control bundle with ap_ctrl_hs protocol
+// Host writes input_window/logits addresses, then starts; reads predicted_class when done
 void esn_accelerator(
-    // Inputs: normalized window [T][N_IN]
+    // Inputs: normalized window [T][N_IN] in DDR
     input_t input_window[T * N_IN],
 
-    // Outputs
-    class_t* predicted_class,
+    // Outputs: logits array in DDR, predicted class in register
     logit_t logits[N_OUT],
-
-    // Control/status
-    volatile ap_uint<32>* control,
-    volatile ap_uint<32>* status
+    class_t* predicted_class
 );
 
 // ============================================================================

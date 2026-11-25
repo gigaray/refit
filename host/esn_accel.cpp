@@ -146,8 +146,8 @@ int esn_accel_wait_done(esn_accel_t* accel, uint32_t timeout_us) {
     const uint32_t poll_interval = 10;  // us
 
     while (elapsed < timeout_us) {
-        uint32_t status = esn_accel_read_reg(accel, ESN_REG_STATUS);
-        if (status & STATUS_DONE) {
+        uint32_t ctrl = esn_accel_read_reg(accel, ESN_REG_AP_CTRL);
+        if (ctrl & AP_CTRL_DONE) {
             return 0;  // Success
         }
         usleep(poll_interval);
@@ -163,11 +163,11 @@ int esn_accel_wait_done(esn_accel_t* accel, uint32_t timeout_us) {
 // ============================================================================
 
 int esn_accel_reset(esn_accel_t* accel) {
-    esn_accel_write_reg(accel, ESN_REG_CONTROL, CTRL_RESET);
-    usleep(100);
-
-    uint32_t status = esn_accel_read_reg(accel, ESN_REG_STATUS);
-    if (status & STATUS_IDLE) {
+    // With ap_ctrl_hs, there's no explicit reset register
+    // Reset is handled by power-on or reprogramming the bitstream
+    // Just check if accelerator is idle/ready
+    uint32_t ctrl = esn_accel_read_reg(accel, ESN_REG_AP_CTRL);
+    if (ctrl & (AP_CTRL_IDLE | AP_CTRL_READY)) {
         return 0;
     }
     return -1;
@@ -184,17 +184,19 @@ int esn_accel_infer(esn_accel_t* accel, const float input[128][6], float logits[
         }
     }
 
-    // Configure input/output buffer addresses
-    // (In actual implementation, use physical addresses for DMA)
+    // Configure input/output buffer addresses (64-bit addresses)
+    // Write lower 32 bits, then upper 32 bits
     if (accel->input_phys) {
-        esn_accel_write_reg(accel, ESN_REG_INPUT_ADDR, accel->input_phys);
+        esn_accel_write_reg(accel, ESN_REG_INPUT_WINDOW, accel->input_phys & 0xFFFFFFFF);
+        esn_accel_write_reg(accel, ESN_REG_INPUT_WINDOW + 4, (accel->input_phys >> 32) & 0xFFFFFFFF);
     }
     if (accel->output_phys) {
-        esn_accel_write_reg(accel, ESN_REG_OUTPUT_ADDR, accel->output_phys);
+        esn_accel_write_reg(accel, ESN_REG_LOGITS, accel->output_phys & 0xFFFFFFFF);
+        esn_accel_write_reg(accel, ESN_REG_LOGITS + 4, (accel->output_phys >> 32) & 0xFFFFFFFF);
     }
 
-    // Start accelerator
-    esn_accel_write_reg(accel, ESN_REG_CONTROL, CTRL_START);
+    // Start accelerator (write 1 to bit 0 of AP_CTRL)
+    esn_accel_write_reg(accel, ESN_REG_AP_CTRL, AP_CTRL_START);
 
     // Wait for completion (10 second timeout)
     if (esn_accel_wait_done(accel, 10000000) != 0) {
@@ -202,11 +204,21 @@ int esn_accel_infer(esn_accel_t* accel, const float input[128][6], float logits[
         return -1;
     }
 
-    // Read results
-    int predicted_class = (int)esn_accel_read_reg(accel, ESN_REG_CLASS);
+    // Read predicted class
+    int predicted_class = (int)esn_accel_read_reg(accel, ESN_REG_PREDICTED_CLASS);
 
     // Read logits (convert from fixed-point)
     uint32_t* output_fixed = (uint32_t*)accel->output_buf;
+    for (int i = 0; i < 6; i++) {
+        logits[i] = fixed32_10_to_float(output_fixed[i]);
+    }
+
+    // Clear done bit by writing 1 to it (auto-clear)
+    uint32_t ctrl = esn_accel_read_reg(accel, ESN_REG_AP_CTRL);
+    esn_accel_write_reg(accel, ESN_REG_AP_CTRL, ctrl & ~AP_CTRL_DONE);
+
+    return predicted_class;
+}
     for (int i = 0; i < 6; i++) {
         logits[i] = fixed32_10_to_float(output_fixed[i]);
     }
