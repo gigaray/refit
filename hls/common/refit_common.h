@@ -39,6 +39,13 @@ typedef ap_fixed<16, 2> weight_t;
 // Bias terms: same format as weights initially
 typedef ap_fixed<16, 2> bias_t;
 
+// Readout weights W_out and bias b_out (spec section 5): a ridge readout on a small-leak or weakly driven
+// reservoir needs |W_out| up to ~15 and |b_out| up to ~23 (plan task 2.4/2.5 dry runs), so range +-32.
+// 14 fraction bits, the same as weight_t / bias_t, so a readout that fits in +-2 gets bit-identical
+// values and logits. 20 x 16 bits still maps to one DSP48E2 multiplier (27 x 18).
+typedef ap_fixed<20, 6> readout_weight_t;
+typedef ap_fixed<20, 6> readout_bias_t;
+
 // Accumulator for matrix-vector products: sum of up to N_H products
 // ap_fixed<32,10> gives 1 sign + 9 integer bits + 22 fractional bits
 // Sufficient for 64 products of 16-bit values

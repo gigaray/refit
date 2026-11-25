@@ -116,8 +116,9 @@ def step_clipping(ctx: Ctx) -> dict:
     text = ", ".join(f"{k} {v['max_abs']:.2f}" + (f" ({v['clipped']} clip)" if v["clipped"] else "")
                      for k, v in ranges.items())
     n = sum(clipped.values())
-    detail = (f"max |w| vs limit +-{fmts[0].max_value:.2f}: {text}" if not n else
-              f"{n} weights saturate: {text}. Needs a wider type (plan task C) before HLS results mean anything")
+    limits = "/".join(f"+-{fmts[i].max_value:.2f}" for i in (0, 2, 3, 4))
+    detail = (f"max |w| vs limits {limits} (W, b, W_out, b_out): {text}" if not n else
+              f"{n} weights saturate: {text}. Needs a wider type before HLS results mean anything")
     return _result(n == 0, detail, ranges=ranges)
 
 

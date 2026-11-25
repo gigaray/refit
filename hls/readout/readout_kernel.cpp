@@ -1,18 +1,22 @@
 // ReFIT readout kernel (spec/model_spec.md section 3).
 //
 // Arithmetic: each product W_out[i][j] * x_final[j] is exact in
-// ap_fixed<32,4> (28 fractional bits) and is truncated once to accum_t
+// ap_fixed<36,8> (28 fractional bits) and is truncated once to accum_t
 // (22 fractional bits). The sum of accum_t values is then exact, so all
 // variants produce bit-identical logits regardless of summation order.
-// Range: |W_out|, |x|, |b_out| < 2 (16,2 types), so |z| < 64*4 + 2 < 512.
+// Range: |W_out|, |b_out| < 32 (readout types), |x| < 1. The worst-case
+// bound 64*32 + 32 exceeds accum_t's +-512, but accum_t wraps (AP_WRAP), so
+// partial sums may overflow harmlessly; only |z| itself must stay < 512.
+// Measured logits are ~1; python/fixedpoint.py counts logit overflow and
+// python/esn_landing.py fails on it.
 
 #include "readout_kernel.h"
 
 class_t readout_kernel(
     const state_t x_final[N_H],
     logit_t logits[N_OUT],
-    const weight_t W_out[N_OUT][N_H],
-    const bias_t b_out[N_OUT]
+    const readout_weight_t W_out[N_OUT][N_H],
+    const readout_bias_t b_out[N_OUT]
 ) {
 #pragma HLS INLINE off
 

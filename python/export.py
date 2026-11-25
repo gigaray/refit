@@ -5,7 +5,7 @@ Writes, for model in {"rnn", "esn"}:
     artifacts/<model>/weights.npz         float32 arrays, spec names
     artifacts/<model>/weights.h           static const float arrays, same names and shapes
     artifacts/<model>/weights.bin         raw little-endian float32, all five arrays concatenated
-    artifacts/<model>/weights_fixed.h     weight_t / bias_t arrays already rounded to the hardware grid
+    artifacts/<model>/weights_fixed.h     weight_t / bias_t / readout_* arrays already rounded to the hardware grid
     artifacts/<model>/golden/*.bin        little-endian float32 / int32, described by manifest.json
     artifacts/<model>/golden/manifest.json
     artifacts/<model>/golden/fixed/       the same windows through python/fixedpoint.py HW_CONFIG, as
@@ -144,7 +144,7 @@ def parse_header(path: Path) -> dict[str, np.ndarray]:
 
 # Hardware array names in role order, independent of the model's own names.
 FIXED_NAMES = ("refit_W_in", "refit_W_res", "refit_b_res", "refit_W_out", "refit_b_out")
-_FIXED_TYPES = ("weight_t", "weight_t", "bias_t", "weight_t", "bias_t")
+_FIXED_TYPES = ("weight_t", "weight_t", "bias_t", "readout_weight_t", "readout_bias_t")
 
 
 def quantize_weights(model: str, arrays: dict, cfg=fixedpoint.HW_CONFIG) -> tuple[list, list, dict]:
@@ -162,7 +162,8 @@ def _c_exact(v: float) -> str:
 
 
 def write_fixed_header(model: str, arrays: dict, path: Path, cfg=fixedpoint.HW_CONFIG) -> dict:
-    """weights_fixed.h: the five arrays as weight_t / bias_t, rounded with AP_RND / AP_SAT (spec section 5).
+    """weights_fixed.h: the five arrays in their hardware types (weight_t, bias_t, readout_weight_t,
+    readout_bias_t), rounded with AP_RND / AP_SAT (spec section 5).
 
     Every literal is exactly representable in its type, so the implicit double -> ap_fixed conversion
     in the initializer is exact whatever its rounding mode. Returns the saturation counts.
@@ -400,8 +401,8 @@ def export_model(model: str, arrays: dict, U_test: np.ndarray, out_root: Path = 
     write_bin(model, arrays, d / "weights.bin")
     clipped = write_fixed_header(model, arrays, d / "weights_fixed.h")
     if sum(clipped.values()):
-        print(f"WARNING: {model}: {clipped} weights saturate in their 16-bit type (spec section 5 "
-              "says to widen the type, e.g. a separate readout weight type)")
+        print(f"WARNING: {model}: {clipped} weights saturate in their hardware type (spec section 5 "
+              "says to widen that type)")
     write_golden(model, arrays, U_test, d / "golden", n=n_golden, norm_path=norm_path)
     write_golden_fixed(model, arrays, U_test, d / "golden" / "fixed", n=n_golden)
     return d

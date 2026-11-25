@@ -11,8 +11,8 @@
     "input": "ap_fixed<16,5,AP_RND_CONV,AP_SAT>",
     "weight": "ap_fixed<16,2,AP_RND,AP_SAT>",
     "bias": "ap_fixed<16,2,AP_RND,AP_SAT>",
-    "w_out": "ap_fixed<16,2,AP_RND,AP_SAT>",
-    "b_out": "ap_fixed<16,2,AP_RND,AP_SAT>",
+    "w_out": "ap_fixed<20,6,AP_RND,AP_SAT>",
+    "b_out": "ap_fixed<20,6,AP_RND,AP_SAT>",
     "accum": "ap_fixed<32,10>",
     "state": "ap_fixed<16,2>",
     "logit": "ap_fixed<32,10>",
@@ -99,5 +99,5 @@
       "sha256": "61ce496d54a67eec968ff52939e331167fdf45d296381418e8c1ef8bd7e7915e"
     }
   },
-  "source_commit": "bf34f328d83558a08edeb3ccbcb8ae01bc11562d+dirty"
+  "source_commit": "1ff10c2bc4a65134c17e899e466744733bfc0fe2+dirty"
 }

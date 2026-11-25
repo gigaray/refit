@@ -145,7 +145,8 @@ Export to `artifacts/<model>/`:
   normalized inputs `[N][T][N_in]`, final states `[N][N_h]`, logits `[N][N_out]`, predicted classes
   `[N]`, plus the state after step 1 (`[N][N_h]`) for testing the single-step kernel. Each array is a
   little-endian float32 `.bin` file (int32 for classes), described in `manifest.json`.
-- `weights_fixed.h`: the same five arrays as `static const weight_t` / `bias_t`, already rounded to
+- `weights_fixed.h`: the same five arrays as `static const weight_t` / `bias_t` (readout: `readout_weight_t` /
+  `readout_bias_t`), already rounded to
   the section 5 types (`AP_RND`, `AP_SAT`) by `python/fixedpoint.py` `HW_CONFIG`, with role names
   that are the same for every model: `refit_W_in`, `refit_W_res`, `refit_b_res`, `refit_W_out`,
   `refit_b_out`. HLS compiles these into the IP (include path `artifacts/<model>/`). The header
@@ -174,10 +175,10 @@ rounding or saturation logic.
 | normalized input u | `ap_fixed<16,5>` (`input_t`) | 15.2 (val 8.9, test 10.1) | host: `lrintf(u * 2048)` clamped to [−32768, 32767], **not** a C cast (truncation nearly doubles the mean state error) |
 | W_in, W_res / W_rec | `ap_fixed<16,2>` (`weight_t`) | 0.883, 0.557 | `AP_RND`, `AP_SAT` at conversion |
 | b_res / b | `ap_fixed<16,2>` (`bias_t`) | 0.605 | same |
-| W_out, b_out | `ap_fixed<16,2>` | 1.045, 0.775 | same. Re-check the ESN's ridge readout: a max ≥ 2 needs more integer bits (a separate readout weight type) |
+| W_out, b_out | `ap_fixed<20,6>` (`readout_weight_t`, `readout_bias_t`) | 1.045, 0.775 | same. Range ±32 for ESN ridge readouts (dry runs, plan 2.4/2.5: up to 6.8 / 23, and 14.8 with a small leak). Same 14 fraction bits as `weight_t`, so a readout inside ±2 is bit-identical to `ap_fixed<16,2>`. 20 × 16 bits is one DSP48E2 multiply |
 | accumulator | `ap_fixed<32,10>` (`accum_t`), `AP_TRN`, `AP_WRAP` | partial sums ≤ 19.0, pre-activations ≤ 15.1 | products are exact; each `+=` truncates to 22 fraction bits. The result does not depend on summation order, so any unrolling or adder tree is bit-exact |
 | state x, tanh output | `ap_fixed<16,2>` (`state_t`) | (−1, 1) | produced only by `tanh_lut` |
-| logits z | `ap_fixed<32,10>` (`logit_t`) | 14.6 | |
+| logits z | `ap_fixed<32,10>` (`logit_t`) | 14.6 | the accumulator wraps, so partial sums may exceed ±512 harmlessly; only \|z\| itself must fit (`python/fixedpoint.py` counts logit overflow) |
 
 Simulated result for the RNN with these types: same class as float on 100% of validation and test
 windows, accuracy drop 0.00 pp. Narrowing one quantity at a time still passes section 6 on validation
@@ -233,3 +234,5 @@ Three checks, each reported separately:
 - 2026-11-21: section 4 weight conversion says `AP_RND`/`AP_SAT` (was "casting", which truncates);
   section 5 states the tie rule per conversion (weights `AP_RND`, host inputs `AP_RND_CONV`).
 - 2026-11-22: section 4 adds `weights_fixed.h` and `golden/fixed/` (plan task 3.6).
+- 2026-11-25: section 5 readout weights and bias get their own type, `ap_fixed<20,6>` (was `<16,2>`, ±2),
+  for ESN ridge readouts (plan task 2.5). RNN golden vectors unchanged byte for byte.

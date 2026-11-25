@@ -431,7 +431,7 @@ HW_CONFIG = Config(
     name="hw (refit_common.h)",
     input=Fmt(16, 5, "RND_CONV", "SAT"),
     weight=Fmt(16, 2, "RND", "SAT"), bias=Fmt(16, 2, "RND", "SAT"),
-    w_out=Fmt(16, 2, "RND", "SAT"), b_out=Fmt(16, 2, "RND", "SAT"),
+    w_out=Fmt(20, 6, "RND", "SAT"), b_out=Fmt(20, 6, "RND", "SAT"),  # readout_weight_t / readout_bias_t
     accum=Fmt(32, 10), state=Fmt(16, 2), logit=Fmt(32, 10), tanh=TANH_RECOMMENDED,
 )
 

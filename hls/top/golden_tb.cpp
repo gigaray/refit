@@ -74,14 +74,16 @@ int main(int argc, char **argv) {
     // 0. The compiled-in header must be this model's weights, rounded per spec section 5.
     typedef ap_fixed<weight_t::width, weight_t::iwidth, AP_RND, AP_SAT> weight_cvt_t;
     typedef ap_fixed<bias_t::width, bias_t::iwidth, AP_RND, AP_SAT> bias_cvt_t;
+    typedef ap_fixed<readout_weight_t::width, readout_weight_t::iwidth, AP_RND, AP_SAT> readout_weight_cvt_t;
+    typedef ap_fixed<readout_bias_t::width, readout_bias_t::iwidth, AP_RND, AP_SAT> readout_bias_cvt_t;
     Count c_w("0. weights_fixed.h vs weights.bin");
     {
         size_t k = 0;
         for (int i = 0; i < N_H; i++) for (int j = 0; j < N_IN; j++) c_w.add(refit_W_in[i][j] == weight_t(weight_cvt_t(wts[k++])));
         for (int i = 0; i < N_H; i++) for (int j = 0; j < N_H; j++) c_w.add(refit_W_res[i][j] == weight_t(weight_cvt_t(wts[k++])));
         for (int i = 0; i < N_H; i++) c_w.add(refit_b_res[i] == bias_t(bias_cvt_t(wts[k++])));
-        for (int i = 0; i < N_OUT; i++) for (int j = 0; j < N_H; j++) c_w.add(refit_W_out[i][j] == weight_t(weight_cvt_t(wts[k++])));
-        for (int i = 0; i < N_OUT; i++) c_w.add(refit_b_out[i] == bias_t(bias_cvt_t(wts[k++])));
+        for (int i = 0; i < N_OUT; i++) for (int j = 0; j < N_H; j++) c_w.add(refit_W_out[i][j] == readout_weight_t(readout_weight_cvt_t(wts[k++])));
+        for (int i = 0; i < N_OUT; i++) c_w.add(refit_b_out[i] == readout_bias_t(readout_bias_cvt_t(wts[k++])));
     }
 
     typedef ap_fixed<input_t::width, input_t::iwidth, AP_RND_CONV, AP_SAT> input_cvt_t;  // host lrintf + clamp

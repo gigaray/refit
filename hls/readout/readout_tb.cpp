@@ -53,12 +53,14 @@ int main(int argc, char **argv) {
 
     // Quantize weights per spec section 5 (round to nearest, saturate), after
     // checking the range fits (saturation would hide a type that is too narrow).
-    typedef ap_fixed<weight_t::width, weight_t::iwidth, AP_RND, AP_SAT> weight_cvt_t;
-    typedef ap_fixed<bias_t::width, bias_t::iwidth, AP_RND, AP_SAT> bias_cvt_t;
+    typedef ap_fixed<readout_weight_t::width, readout_weight_t::iwidth, AP_RND, AP_SAT> weight_cvt_t;
+    typedef ap_fixed<readout_bias_t::width, readout_bias_t::iwidth, AP_RND, AP_SAT> bias_cvt_t;
     typedef ap_fixed<state_t::width, state_t::iwidth, AP_RND, AP_SAT> state_cvt_t;
-    static weight_t W_out[N_OUT][N_H];
-    static bias_t b_out[N_OUT];
-    float w_absmax = 0.0f;
+    static readout_weight_t W_out[N_OUT][N_H];
+    static readout_bias_t b_out[N_OUT];
+    const double w_lim = std::ldexp(1.0, readout_weight_t::iwidth - 1);  // exclusive range limit
+    const double b_lim = std::ldexp(1.0, readout_bias_t::iwidth - 1);
+    float w_absmax = 0.0f, b_absmax = 0.0f;
     for (int i = 0; i < N_OUT; i++) {
         for (int j = 0; j < N_H; j++) {
             float w = wts[off_wout + size_t(i) * N_H + j];
@@ -66,11 +68,13 @@ int main(int argc, char **argv) {
             W_out[i][j] = weight_cvt_t(w);
         }
         float b = wts[off_wout + size_t(N_OUT) * N_H + i];
-        w_absmax = std::fmax(w_absmax, std::fabs(b));
+        b_absmax = std::fmax(b_absmax, std::fabs(b));
         b_out[i] = bias_cvt_t(b);
     }
-    if (w_absmax >= 2.0f) {
-        std::printf("ERROR: max |W_out|,|b_out| = %g does not fit ap_fixed<16,2>\n", w_absmax);
+    if (w_absmax >= w_lim || b_absmax >= b_lim) {
+        std::printf("ERROR: max |W_out| = %g, |b_out| = %g do not fit ap_fixed<%d,%d> / ap_fixed<%d,%d>\n",
+                    w_absmax, b_absmax, readout_weight_t::width, readout_weight_t::iwidth,
+                    readout_bias_t::width, readout_bias_t::iwidth);
         return 1;
     }
 

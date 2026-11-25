@@ -19,8 +19,8 @@
 class_t readout_kernel(
     const state_t x_final[N_H],
     logit_t logits[N_OUT],
-    const weight_t W_out[N_OUT][N_H],
-    const bias_t b_out[N_OUT]
+    const readout_weight_t W_out[N_OUT][N_H],
+    const readout_bias_t b_out[N_OUT]
 );
 
 #endif // REFIT_READOUT_KERNEL_H

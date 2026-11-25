@@ -187,12 +187,15 @@ def test_fixed_header_is_rounded_weights(exported):
 
 def test_fixed_header_counts_saturation(tmp_path):
     arrays = _random_arrays("esn")
-    arrays["W_out"][0, :3] = [2.5, -3.0, 1.0]
+    arrays["W_out"][0, :3] = [40.0, -50.0, 14.8]  # readout_weight_t is +-32: two clip, 14.8 fits
+    arrays["W_in"][0, 0] = 2.5                    # weight_t is +-2
     clipped = export.write_fixed_header("esn", arrays, tmp_path / "weights_fixed.h")
-    assert clipped["refit_W_out"] == 2 and sum(clipped.values()) == 2
+    assert clipped["refit_W_out"] == 2 and clipped["refit_W_in"] == 1 and sum(clipped.values()) == 3
     parsed = export.parse_fixed_header(tmp_path / "weights_fixed.h")
-    f = fixedpoint.HW_CONFIG.w_out
-    assert parsed["refit_W_out"][0, 0] == f.max_value and parsed["refit_W_out"][0, 1] == -2.0
+    f, fw = fixedpoint.HW_CONFIG.w_out, fixedpoint.HW_CONFIG.weight
+    assert parsed["refit_W_out"][0, 0] == f.max_value and parsed["refit_W_out"][0, 1] == -32.0
+    assert abs(parsed["refit_W_out"][0, 2] - 14.8) <= f.lsb / 2
+    assert parsed["refit_W_in"][0, 0] == fw.max_value
 
 
 def test_golden_fixed_matches_model(exported):
@@ -222,11 +225,25 @@ def test_hw_config_matches_refit_common_h():
     td = {name: (int(w), int(i)) for w, i, name in re.findall(r"typedef ap_fixed<(\d+),\s*(\d+)>\s+(\w+);", text)}
     cfg = fixedpoint.HW_CONFIG
     for name, f in [("input_t", cfg.input), ("weight_t", cfg.weight), ("bias_t", cfg.bias),
-                    ("weight_t", cfg.w_out), ("bias_t", cfg.b_out), ("accum_t", cfg.accum),
+                    ("readout_weight_t", cfg.w_out), ("readout_bias_t", cfg.b_out), ("accum_t", cfg.accum),
                     ("state_t", cfg.state), ("logit_t", cfg.logit)]:
         assert td[name] == (f.W, f.I), name
     assert (cfg.accum.q, cfg.accum.o, cfg.logit.q, cfg.logit.o) == ("TRN", "WRAP", "TRN", "WRAP")
     assert cfg.input.q == "RND_CONV" and cfg.weight.q == "RND" and cfg.tanh == fixedpoint.TANH_RECOMMENDED
+    assert (cfg.w_out.q, cfg.w_out.o, cfg.b_out.q, cfg.b_out.o) == ("RND", "SAT", "RND", "SAT")
+
+
+def test_readout_type_keeps_small_readouts_bit_identical():
+    """readout_weight_t has weight_t's fraction bits: a readout inside +-2 rounds to the same grid values
+    (so the RNN's weights_fixed.h values and logits do not move), and the wider range does not clip."""
+    cfg, old = fixedpoint.HW_CONFIG, fixedpoint.Fmt(16, 2, "RND", "SAT")
+    assert cfg.w_out.F == cfg.weight.F == old.F and cfg.b_out.F == old.F
+    rng = np.random.default_rng(7)
+    small = rng.uniform(-1.999, 1.999, 5000)
+    np.testing.assert_array_equal(fixedpoint.from_float(small, cfg.w_out), fixedpoint.from_float(small, old))
+    big = np.array([-31.99, -14.8, 6.8, 23.0, 31.99])  # dry-run maxima (2.4 stress, 2.4 leaky) and the edges
+    q = fixedpoint.from_float(big, cfg.w_out)
+    assert np.abs(fixedpoint.to_float(q, cfg.w_out.F) - big).max() <= cfg.w_out.lsb / 2
 
 
 @pytest.mark.parametrize("model", ["rnn", "esn"])

@@ -72,7 +72,7 @@ def test_python_steps_pass_on_a_clean_export(temp_export, monkeypatch):
 
 def test_clipped_weights_and_stale_golden_fail(temp_export):
     arrays = _random_arrays("esn", seed=5)
-    arrays["W_out"][0, 0] = 3.0  # outside ap_fixed<16,2>
+    arrays["W_out"][0, 0] = 40.0  # outside readout_weight_t = ap_fixed<20,6> (+-32)
     root = temp_export(arrays)
     ctx = el.Ctx("esn", root, log=lambda *a: None)
     r = el.step_clipping(ctx)

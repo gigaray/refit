@@ -10,6 +10,8 @@
 #error "include refit_common.h before weights_fixed.h"
 #endif
 static_assert(bias_t::width == 16 && bias_t::iwidth == 2, "weights_fixed.h was generated for bias_t = ap_fixed<16,2>; re-run python/export.py");
+static_assert(readout_bias_t::width == 20 && readout_bias_t::iwidth == 6, "weights_fixed.h was generated for readout_bias_t = ap_fixed<20,6>; re-run python/export.py");
+static_assert(readout_weight_t::width == 20 && readout_weight_t::iwidth == 6, "weights_fixed.h was generated for readout_weight_t = ap_fixed<20,6>; re-run python/export.py");
 static_assert(weight_t::width == 16 && weight_t::iwidth == 2, "weights_fixed.h was generated for weight_t = ap_fixed<16,2>; re-run python/export.py");
 
 static const weight_t refit_W_in[64][6] = {
@@ -733,7 +735,7 @@ static const bias_t refit_b_res[64] = {
     0.017333984375, -0.3143310546875, 0.17620849609375, 0.09478759765625, -0.13543701171875, 0.17596435546875, 0.34625244140625, 0.33270263671875
 };
 
-static const weight_t refit_W_out[6][64] = {
+static const readout_weight_t refit_W_out[6][64] = {
     {
         0.35589599609375, 0.0814208984375, 0.180908203125, 0.34515380859375, -0.009765625, -0.19989013671875, -0.28656005859375, 0.1175537109375,
         0.15643310546875, -0.013916015625, 0.5338134765625, -0.07208251953125, 0.1298828125, 0.14306640625, -0.28546142578125, 0.13555908203125,
@@ -796,6 +798,6 @@ static const weight_t refit_W_out[6][64] = {
     }
 };
 
-static const bias_t refit_b_out[6] = {-0.0823974609375, 0.0089111328125, 0.07342529296875, 0.31756591796875, -0.22705078125, -0.77490234375};
+static const readout_bias_t refit_b_out[6] = {-0.0823974609375, 0.0089111328125, 0.07342529296875, 0.31756591796875, -0.22705078125, -0.77490234375};
 
 #endif  // REFIT_WEIGHTS_FIXED_H

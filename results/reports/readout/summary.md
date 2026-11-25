@@ -44,6 +44,15 @@ The float error comes from rounding `W_out`, `b_out` and `x[T]` to `ap_fixed<16,
 These are RNN weights and RNN final states; the ESN numbers are to be added when
 `artifacts/esn/golden/` exists (`REFIT_MODEL_DIR=.../artifacts/esn`).
 
+## Update 2026-11-25: readout weight type `ap_fixed<20,6>` (plan task 2.5)
+
+`W_out` / `b_out` moved from `ap_fixed<16,2>` to `readout_weight_t` / `readout_bias_t` = `ap_fixed<20,6>`
+(range ±32, same 14 fraction bits). Re-run of **V1 only**, RNN weights, Vitis HLS 2026.1,
+xck26-sfvc784-2LV-c, 100 MHz target, csynth estimate: 54 cycles (unchanged), 8 DSP (unchanged), 517 FF
+(unchanged), 1,272 LUT (was 1,211), est. Fmax 173.9 MHz. csim and C/RTL co-sim PASS; logits
+bit-identical to before (max |z_hw − z_ref| 4.72e-4). V0/V2 rows above and the copied reports are from
+the `<16,2>` run.
+
 ## Files
 
 `v0/`, `v1/`, `v2/`: `readout_kernel_csynth.rpt` (csynth) and `readout_kernel_cosim.rpt` (co-sim),

@@ -53,8 +53,8 @@ void reservoir_kernel(
 class_t readout_kernel(
     const state_t x_final[N_H],   // Final reservoir state
     logit_t logits[N_OUT],        // Output logits
-    const weight_t W_out[N_OUT][N_H],
-    const bias_t b_out[N_OUT]
+    const readout_weight_t W_out[N_OUT][N_H],
+    const readout_bias_t b_out[N_OUT]
 );
 
 #endif // ESN_TOP_H

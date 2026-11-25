@@ -22,7 +22,9 @@ This directory contains shared headers and definitions used by all HLS kernels i
 | `state_t` | `ap_fixed<16,2>` | (-2, 2) | State vector x[t], tanh output |
 | `input_t` | `ap_fixed<16,5>` | (-16, 16) | Normalized inputs u[t] |
 | `weight_t` | `ap_fixed<16,2>` | (-2, 2) | W_res, W_in weights |
-| `bias_t` | `ap_fixed<16,2>` | (-2, 2) | Bias terms |
+| `bias_t` | `ap_fixed<16,2>` | (-2, 2) | b_res bias |
+| `readout_weight_t` | `ap_fixed<20,6>` | (-32, 32) | W_out (readout weights) |
+| `readout_bias_t` | `ap_fixed<20,6>` | (-32, 32) | b_out (readout bias) |
 | `accum_t` | `ap_fixed<32,10>` | (-512, 512) | MAC accumulator |
 | `logit_t` | `ap_fixed<32,10>` | (-512, 512) | Readout logits |
 | `class_t` | `ap_uint<3>` | [0, 5] | Class index |
