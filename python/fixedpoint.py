@@ -12,6 +12,9 @@ Emulates the `ap_fixed` arithmetic the HLS kernels use, with integers:
   following the C semantics of hls/top/esn_top.cpp: `accum_t acc = b[i]; acc += W[i][j] * x[j]`
   (each product is exact, each `+=` quantizes to the accumulator type), recurrent terms first, then
   input terms, then `tanh_lut(acc)`, then `logit_t(acc)` for the readout.
+  Leaky ESN (leak rate a = 2^-k, k > 0): x[t] = (1 - a) x[t-1] + a tanh(...), computed as
+  `x += q((y - x) >> k)` with y = tanh_lut(acc) and q = `Config.blend_q` (AP_RND in hardware). k = 0
+  (a = 1) is the plain update, bit for bit.
 
 The sweep that uses this model is `python python/fixedpoint.py --model rnn` (see `main`).
 `--artifacts <dir>` reads <dir>/<model>/weights.npz instead of artifacts/ and writes to
@@ -275,13 +278,32 @@ class Config:
     state: Fmt = Fmt(16, 2)
     logit: Fmt = Fmt(32, 10)
     tanh: object = field(default=TANH_RECOMMENDED)
+    blend_q: str = "RND"       # leaky blend x += q((y - x) >> k); unused when the leak rate is 1
 
     def describe(self) -> dict:
         return {
             "input": str(self.input), "weight": str(self.weight), "bias": str(self.bias),
             "w_out": str(self.w_out), "b_out": str(self.b_out), "accum": str(self.accum),
             "state": str(self.state), "logit": str(self.logit), "tanh": self.tanh.label,
+            "blend": f"x += AP_{self.blend_q}((y - x) >> k) for leak 2^-k",
         }
+
+
+LEAK_SHIFT_MAX = 14  # = state_t fraction bits; a larger shift would round every update to zero
+
+
+def leak_shift(leak: float) -> int:
+    """k with leak == 2^-k (0 <= k <= LEAK_SHIFT_MAX). The hardware blend is a shift, so other leak rates
+    are refused (spec section 2)."""
+    leak = float(leak)
+    if not 0.0 < leak <= 1.0:
+        raise ValueError(f"leak rate must be in (0, 1], got {leak}")
+    m, e = math.frexp(leak)  # leak = m * 2^e, m in [0.5, 1)
+    k = 1 - e
+    if m != 0.5 or k > LEAK_SHIFT_MAX:
+        raise ValueError(f"leak rate {leak} is not 2^-k with 0 <= k <= {LEAK_SHIFT_MAX} "
+                         "(the hardware leak is a right shift)")
+    return k
 
 
 def _mac(groups, bias_int, bias_F: int, acc: Fmt):
@@ -351,10 +373,11 @@ def quantize_model(roles, cfg: Config) -> tuple[dict, dict]:
     return q, clipped
 
 
-def run_fixed(roles, U, cfg: Config, chunk: int = 256, raw: bool = False) -> dict:
+def run_fixed(roles, U, cfg: Config, chunk: int = 256, raw: bool = False, leak: float = 1.0) -> dict:
     """Fixed-point inference on U [N][T][N_in] (normalized float). Returns float views of x[1], x[T],
     z, the predicted classes, and range / overflow statistics. With raw=True also returns the integer
-    values (LSB counts) under "int": u, x_1, x_T, z."""
+    values (LSB counts) under "int": u, x_1, x_T, z. leak = 2^-k selects the leaky update."""
+    k = leak_shift(leak)
     qw, clipped = quantize_model(roles, cfg)
     wF, bF, oF, obF = cfg.weight.F, cfg.bias.F, cfg.w_out.F, cfg.b_out.F
     sF, aF = cfg.state.F, cfg.accum.F
@@ -381,7 +404,13 @@ def run_fixed(roles, U, cfg: Config, chunk: int = 256, raw: bool = False) -> dic
             stats["n_preact"] += a.size
             y = cfg.tanh.eval_int(acc, aF, replace(cfg.state, o="SAT", W=cfg.state.W + 2, I=cfg.state.I + 2))
             stats["state_overflow"] += int(out_of_range(y, cfg.state).sum())
-            x = overflow(y, cfg.state)
+            y = overflow(y, cfg.state)
+            if k:
+                xn = x + round_shift(y - x, k, cfg.blend_q)  # exact difference, one rounding
+                stats["state_overflow"] += int(out_of_range(xn, cfg.state).sum())
+                x = overflow(xn, cfg.state)
+            else:
+                x = y
             if t == 0:
                 x1s.append(x)
         zacc, ovf = _mac([(qw["W_out"], oF, x, sF)], qw["b_out"], obF, cfg.accum)
@@ -401,7 +430,7 @@ def run_fixed(roles, U, cfg: Config, chunk: int = 256, raw: bool = False) -> dic
     return out
 
 
-def run_float(roles, U) -> dict:
+def run_float(roles, U, leak: float = 1.0) -> dict:
     """Float64 reference (same math as metrics.forward_batch) with range statistics."""
     W_in, W_rec, b, W_out, b_out = (np.asarray(a, dtype=np.float64) for a in roles)
     U = np.asarray(U, dtype=np.float64)
@@ -415,7 +444,7 @@ def run_float(roles, U) -> dict:
         ge4 += int((a >= 4).sum())
         ge8 += int((a >= 8).sum())
         npre += a.size
-        x = np.tanh(pre)
+        x = np.tanh(pre) if leak == 1.0 else (1 - leak) * x + leak * np.tanh(pre)
     z = x @ W_out.T + b_out
     return {"x_T": x, "z": z, "pred": np.argmax(z, axis=1),
             "stats": {"max_abs_u": float(np.abs(U).max()), "max_abs_preact": max_pre,
@@ -549,9 +578,10 @@ def sweep(model: str, splits_used=("val", "test"), only: str | None = None, log=
     import data
     import export
     roles = export.as_roles(model, export.load_weights(model, root=artifacts))
+    leak = export.load_leak(model, root=artifacts)
     splits, _ = data.load_splits()
-    refs = {s: run_float(roles, splits[s].X) for s in splits_used}
-    fit_ref = run_float(roles, splits["fit"].X)  # ranges are measured on the fit split only
+    refs = {s: run_float(roles, splits[s].X, leak=leak) for s in splits_used}
+    fit_ref = run_float(roles, splits["fit"].X, leak=leak)  # ranges are measured on the fit split only
     ranges = measured_ranges(roles, fit_ref["stats"])
     cfgs = candidate_configs(ranges)
     if only:
@@ -559,7 +589,7 @@ def sweep(model: str, splits_used=("val", "test"), only: str | None = None, log=
     rows, details = [], []
     for cfg in cfgs:
         for s in splits_used:
-            r = run_fixed(roles, splits[s].X, cfg)
+            r = run_fixed(roles, splits[s].X, cfg, leak=leak)
             row = {"config": cfg.name, "split": s, **compare(r, refs[s], splits[s].y)}
             if s == "test":
                 g = compare(r, refs[s], splits[s].y, slice(0, GOLDEN_N))
@@ -575,7 +605,7 @@ def sweep(model: str, splits_used=("val", "test"), only: str | None = None, log=
                 f"acc {row['acc']:.4f} drop {row['acc_drop_pp']:+.2f}pp max|dx| {row['max_dx']:.2e} "
                 f"max|dz| {row['max_dz']:.2e}")
         details.append({"config": cfg.name, **cfg.describe()})
-    return {"model": model, "artifacts": _display(artifacts), "ranges": ranges, "float_stats": {s: refs[s]["stats"] for s in splits_used},
+    return {"model": model, "artifacts": _display(artifacts), "leak": leak, "ranges": ranges, "float_stats": {s: refs[s]["stats"] for s in splits_used},
             "fit_float_stats": fit_ref["stats"], "rows": rows, "configs": details}
 
 
@@ -590,7 +620,7 @@ def write_outputs(res: dict, out_dir: Path = OUT_DIR) -> None:
         w = csv.DictWriter(f, fieldnames=keys)
         w.writeheader()
         w.writerows(res["rows"])
-    meta = {k: res[k] for k in ("model", "artifacts", "ranges", "float_stats", "fit_float_stats", "configs")
+    meta = {k: res[k] for k in ("model", "artifacts", "leak", "ranges", "float_stats", "fit_float_stats", "configs")
             if k in res}
     meta.update({"seed": SEED, "golden_n": GOLDEN_N, "numpy": np.__version__, "python": platform.python_version()})
     (out_dir / f"quant_{model}.json").write_text(json.dumps(meta, indent=2, default=float))

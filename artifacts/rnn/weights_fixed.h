@@ -14,6 +14,9 @@ static_assert(readout_bias_t::width == 20 && readout_bias_t::iwidth == 6, "weigh
 static_assert(readout_weight_t::width == 20 && readout_weight_t::iwidth == 6, "weights_fixed.h was generated for readout_weight_t = ap_fixed<20,6>; re-run python/export.py");
 static_assert(weight_t::width == 16 && weight_t::iwidth == 2, "weights_fixed.h was generated for weight_t = ap_fixed<16,2>; re-run python/export.py");
 
+// Leak rate a = 2^-REFIT_LEAK_SHIFT (0 = non-leaky): x += AP_RND((tanh(...) - x) >> shift)
+#define REFIT_LEAK_SHIFT 0
+
 static const weight_t refit_W_in[64][6] = {
     {-0.2593994140625, 0.26324462890625, -0.0311279296875, 0.0906982421875, -0.07220458984375, 0.0902099609375},
     {-0.2620849609375, 0.77496337890625, -0.00592041015625, 0.03173828125, -0.091796875, 0.16400146484375},

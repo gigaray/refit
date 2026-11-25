@@ -134,6 +134,10 @@ int main(int argc, char **argv) {
     }
 
     std::printf("model dir: %s (%d golden windows)\n", dir.c_str(), N);
+#ifdef REFIT_LEAK_SHIFT
+    std::printf("leak rate: 2^-%d (from weights_fixed.h)%s\n", REFIT_LEAK_SHIFT,
+                REFIT_LEAK_SHIFT ? "; reservoir_kernel must apply x += AP_RND((y - x) >> shift)" : ", non-leaky");
+#endif
     std::printf("bit-exact vs python/fixedpoint.py (golden/fixed/):\n");
     for (const Count *c : {&c_w, &c_u, &c_x1, &c_xT, &c_z, &c_c, &c_s}) c->print();
     const double lim_x = 1e-2, lim_z = 2e-2;

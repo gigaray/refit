@@ -6,6 +6,7 @@ Model-agnostic: everything takes predictions, weight arrays, or a NumPy forward 
 - param_counts, mac_counts: parameter and MAC counts (mac_counts reproduces the spec section 2 table).
 - forward_window / forward_batch: the shared float NumPy recurrent loop used by BOTH the ESN and the RNN
   for timing and golden vectors: x[t] = tanh(W_rec x[t-1] + W_in u[t] + b), z = W_out x[T] + b_out.
+  With leak rate a < 1 (leaky ESN): x[t] = (1 - a) x[t-1] + a tanh(...). a = 1 runs the plain update.
 - time_per_window: per-window latency harness (warm-up, repeats, median and spread).
 """
 
@@ -79,27 +80,33 @@ def mac_counts(n_in: int = 6, n_h: int = 64, n_out: int = 6, T: int = 128) -> di
 # ---------------------------------------------------------------- shared NumPy reference loop
 
 
-def forward_window(W_in, W_rec, b, W_out, b_out, u, return_step1: bool = False):
+def forward_window(W_in, W_rec, b, W_out, b_out, u, return_step1: bool = False, leak: float = 1.0):
     """Run one window u [T][N_in] from x[0] = 0. Returns (x[T], z) or (x[T], z, x[1]).
 
     Arithmetic happens in the dtype of the arrays passed in, so the same loop serves float32 timing
-    and float64 golden-vector generation.
+    and float64 golden-vector generation. leak = 1 is the plain (non-leaky) update, unchanged.
     """
     x = np.zeros(W_rec.shape[0], dtype=np.result_type(W_rec, u))
     x1 = None
+    leaky = leak != 1.0
+    a = x.dtype.type(leak)
     for t in range(u.shape[0]):
-        x = np.tanh(W_rec @ x + W_in @ u[t] + b)
+        y = np.tanh(W_rec @ x + W_in @ u[t] + b)
+        x = (1 - a) * x + a * y if leaky else y
         if t == 0:
             x1 = x
     z = W_out @ x + b_out
     return (x, z, x1) if return_step1 else (x, z)
 
 
-def forward_batch(W_in, W_rec, b, W_out, b_out, U):
+def forward_batch(W_in, W_rec, b, W_out, b_out, U, leak: float = 1.0):
     """Same math as forward_window for U [N][T][N_in] at once (for fast evaluation, not timing)."""
     X = np.zeros((U.shape[0], W_rec.shape[0]), dtype=np.result_type(W_rec, U))
+    leaky = leak != 1.0
+    a = X.dtype.type(leak)
     for t in range(U.shape[1]):
-        X = np.tanh(X @ W_rec.T + U[:, t] @ W_in.T + b)
+        Y = np.tanh(X @ W_rec.T + U[:, t] @ W_in.T + b)
+        X = (1 - a) * X + a * Y if leaky else Y
     return X, X @ W_out.T + b_out
 
 

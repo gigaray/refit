@@ -8,6 +8,7 @@
 #define REFIT_N_H 64
 #define REFIT_N_OUT 6
 #define REFIT_T 128
+#define REFIT_LEAK 1.0e+00f  // leak rate a: x = (1-a) x + a tanh(...); 1 = non-leaky
 
 static const float W_x[64][6] = {
     {-2.593759e-01f, 2.632498e-01f, -3.1103635e-02f, 9.067836e-02f, -7.221512e-02f, 9.018719e-02f},

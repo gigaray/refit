@@ -16,8 +16,11 @@
     "accum": "ap_fixed<32,10>",
     "state": "ap_fixed<16,2>",
     "logit": "ap_fixed<32,10>",
-    "tanh": "lut R=8 h=2^-6 E=17b xF=20"
+    "tanh": "lut R=8 h=2^-6 E=17b xF=20",
+    "blend": "x += AP_RND((y - x) >> k) for leak 2^-k"
   },
+  "leak": 1.0,
+  "leak_shift": 0,
   "weights": {
     "file": "../../weights_fixed.h",
     "saturated": {
@@ -99,5 +102,5 @@
       "sha256": "61ce496d54a67eec968ff52939e331167fdf45d296381418e8c1ef8bd7e7915e"
     }
   },
-  "source_commit": "1ff10c2bc4a65134c17e899e466744733bfc0fe2+dirty"
+  "source_commit": "f3d68dbdde83502155dfa5bcbc3e5b547cfebc7f+dirty"
 }

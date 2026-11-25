@@ -258,7 +258,8 @@ def test_committed_fixed_artifacts(model):
     for name, a, f in zip(export.FIXED_NAMES, ints, fmts):
         np.testing.assert_array_equal(parsed[name], fixedpoint.to_float(a, f.F))
     g, gq = export.load_golden(d / "golden"), export.load_golden(d / "golden" / "fixed")
-    r = fixedpoint.run_fixed(export.as_roles(model, arrays), g["inputs"], fixedpoint.HW_CONFIG, raw=True)
+    r = fixedpoint.run_fixed(export.as_roles(model, arrays), g["inputs"], fixedpoint.HW_CONFIG, raw=True,
+                             leak=export.load_leak(model))
     for key, src in [("inputs_q", "u"), ("state_step1_q", "x_1"), ("final_state_q", "x_T"), ("logits_q", "z")]:
         np.testing.assert_array_equal(gq[key], r["int"][src])
     cfg = fixedpoint.HW_CONFIG
@@ -287,3 +288,47 @@ def test_committed_artifacts_consistent(model):
     if (data.DATA_DIR / "test" / "y_test.txt").is_file():
         splits, _ = data.load_splits()
         np.testing.assert_array_equal(g["inputs"], splits["test"].X[: export.GOLDEN_N])
+
+
+# ---------------------------------------------------------------- leak rate (plan task 2.5)
+
+
+def test_leaky_export_round_trip(tmp_path):
+    arrays = _random_arrays("esn", seed=11)
+    U = np.random.default_rng(12).standard_normal((10, data.T, data.N_IN)).astype(np.float32)
+    norm = tmp_path / "norm.json"
+    norm.write_text("{}", encoding="utf-8")
+    a = 1 / 16
+    d = export.export_model("esn", arrays, U, out_root=tmp_path, n_golden=6, norm_path=norm, leak=a)
+    assert export.load_leak("esn", root=tmp_path) == a
+    assert list(export.load_weights("esn", root=tmp_path)) == list(export.ARRAY_NAMES["esn"])
+    for man in (d / "golden" / "manifest.json", d / "golden" / "fixed" / "manifest.json"):
+        m = json.loads(man.read_text())
+        assert m["leak"] == a and m["leak_shift"] == 4
+    assert "#define REFIT_LEAK 6.25e-02f" in (d / "weights.h").read_text()
+    assert "#define REFIT_LEAK_SHIFT 4" in (d / "weights_fixed.h").read_text()
+    # golden/ is the leaky float loop, golden/fixed/ the leaky fixed-point model
+    g, gq = export.load_golden(d / "golden"), export.load_golden(d / "golden" / "fixed")
+    roles = export.as_roles("esn", arrays)
+    for n in range(6):
+        xT, z = metrics.forward_window(*[w.astype(np.float64) for w in roles], U[n].astype(np.float64), leak=a)
+        np.testing.assert_allclose(g["final_state"][n], xT, rtol=0, atol=1e-6)
+    r = fixedpoint.run_fixed(roles, U[:6], fixedpoint.HW_CONFIG, raw=True, leak=a)
+    np.testing.assert_array_equal(gq["final_state_q"], r["int"]["x_T"])
+    plain = fixedpoint.run_fixed(roles, U[:6], fixedpoint.HW_CONFIG, raw=True)
+    assert not np.array_equal(gq["final_state_q"], plain["int"]["x_T"])  # the leak is really applied
+
+
+def test_non_leaky_export_has_no_leak_entry_and_bad_leak_is_refused(tmp_path):
+    arrays = _random_arrays("esn", seed=13)
+    U = np.zeros((4, data.T, data.N_IN), dtype=np.float32)
+    norm = tmp_path / "norm.json"
+    norm.write_text("{}", encoding="utf-8")
+    export.export_model("esn", arrays, U, out_root=tmp_path, n_golden=2, norm_path=norm)
+    with np.load(tmp_path / "esn" / "weights.npz") as z:
+        assert export.LEAK_KEY not in z.files
+    assert export.load_leak("esn", root=tmp_path) == 1.0
+    assert "#define REFIT_LEAK_SHIFT 0" in (tmp_path / "esn" / "weights_fixed.h").read_text()
+    with pytest.raises(ValueError, match="not 2\^-k"):
+        export.export_model("esn", arrays, U, out_root=tmp_path / "bad", n_golden=2, norm_path=norm, leak=0.1)
+    assert not (tmp_path / "bad").exists()

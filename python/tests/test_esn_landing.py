@@ -96,3 +96,18 @@ def test_gxx_testbench_steps_pass_on_the_rnn(tmp_path, monkeypatch):
         r = step(ctx)
         assert r["status"] == "PASS", r["detail"]
     assert "bit-exact 7/7 stages" in r["detail"]
+
+
+def test_files_step_checks_the_leak_rate(temp_export, monkeypatch):
+    arrays = _random_arrays("esn", seed=6)
+    real_export = export.export_model
+    monkeypatch.setattr(export, "export_model", lambda *a, **k: real_export(*a, **{**k, "leak": 1 / 8}))
+    root = temp_export(arrays)
+    ctx = el.Ctx("esn", root, log=lambda *a: None)
+    r = el.step_files(ctx)
+    assert r["status"] == "PASS" and r["leak"] == 1 / 8
+    assert el.step_hw_model(ctx)["status"] in ("PASS", "FAIL")  # runs the leaky model end to end
+    # weights.npz now says non-leaky, golden/ was made leaky -> stale
+    np.savez(root / "esn" / "weights.npz", **arrays)
+    r = el.step_files(ctx)
+    assert r["status"] == "FAIL" and "leak rate" in r["detail"]

@@ -88,7 +88,8 @@ def step_files(ctx: Ctx) -> dict:
     d = ctx.model_dir
     if ctx.reexport:
         arrays = export.load_weights(ctx.model, ctx.root)
-        export.export_model(ctx.model, arrays, ctx.splits()["test"].X, out_root=ctx.root)
+        export.export_model(ctx.model, arrays, ctx.splits()["test"].X, out_root=ctx.root,
+                            leak=export.load_leak(ctx.model, ctx.root))
     missing = [f for f in REQUIRED if not (d / f).is_file()]
     if missing:
         return _result(False, f"missing in {mc_compare._display(d)}: {', '.join(missing)}")
@@ -100,10 +101,13 @@ def step_files(ctx: Ctx) -> dict:
     fixed = json.loads((d / "golden" / "fixed" / "manifest.json").read_text(encoding="utf-8"))
     if fixed.get("config") != fixedpoint.HW_CONFIG.describe():
         problems.append("golden/fixed/ was made with a different HW_CONFIG")
+    leak = export.load_leak(ctx.model, ctx.root)
+    if man.get("leak", 1.0) != leak or fixed.get("leak", 1.0) != leak:
+        problems.append(f"golden/ was made with a different leak rate (weights.npz has {leak})")
     if problems:
         return _result(False, "; ".join(problems) + " (re-export: --reexport)")
-    return _result(True, f"complete, golden/ matches the weights ({man['n_windows']} windows)",
-                   source_commit=man.get("source_commit"))
+    return _result(True, f"complete, golden/ matches the weights ({man['n_windows']} windows, leak {leak:g})",
+                   source_commit=man.get("source_commit"), leak=leak)
 
 
 def step_clipping(ctx: Ctx) -> dict:
@@ -124,11 +128,12 @@ def step_clipping(ctx: Ctx) -> dict:
 
 def step_hw_model(ctx: Ctx) -> dict:
     roles = export.as_roles(ctx.model, export.load_weights(ctx.model, ctx.root))
+    leak = export.load_leak(ctx.model, ctx.root)
     out, ok, parts = {}, True, []
     for s in ctx.splits_used:
         sp = ctx.splits()[s]
-        ref = fixedpoint.run_float(roles, sp.X)
-        hw = fixedpoint.run_fixed(roles, sp.X, fixedpoint.HW_CONFIG)
+        ref = fixedpoint.run_float(roles, sp.X, leak=leak)
+        hw = fixedpoint.run_fixed(roles, sp.X, fixedpoint.HW_CONFIG, leak=leak)
         c = fixedpoint.compare(hw, ref, sp.y)
         st = hw["stats"]
         ovf = st["acc_overflow"] + st["state_overflow"] + st["logit_overflow"]

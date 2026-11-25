@@ -11,6 +11,10 @@ Writes, for model in {"rnn", "esn"}:
     artifacts/<model>/golden/fixed/       the same windows through python/fixedpoint.py HW_CONFIG, as
                                           int32 LSB counts (bit-exact targets for HLS C simulation)
 
+Leak rate (leaky ESN, spec section 2): export_model(..., leak=a) with a = 2^-k. It is stored in
+weights.npz as a 0-d array `leak` only when a != 1 (load_leak returns 1 when it is absent), written to
+both golden manifests, and to the headers as REFIT_LEAK (weights.h) and REFIT_LEAK_SHIFT (weights_fixed.h).
+
 Normalization constants are shared by both models and live in artifacts/norm.json (written by
 data.py); the manifest records its path and hash.
 
@@ -97,7 +101,7 @@ def _c_initializer(a: np.ndarray, indent: int = 1, fmt=_c_float) -> str:
     return "{\n" + ",\n".join(rows) + "\n" + "    " * (indent - 1) + "}"
 
 
-def write_header(model: str, arrays: dict, path: Path) -> None:
+def write_header(model: str, arrays: dict, path: Path, leak: float = 1.0) -> None:
     arrays = check_arrays(model, arrays)
     names = ARRAY_NAMES[model]
     n_h, n_in = arrays[names[0]].shape
@@ -114,6 +118,7 @@ def write_header(model: str, arrays: dict, path: Path) -> None:
         f"#define REFIT_N_H {n_h}",
         f"#define REFIT_N_OUT {n_out}",
         f"#define REFIT_T {data.T}",
+        f"#define REFIT_LEAK {_c_float(np.float32(leak))}  // leak rate a: x = (1-a) x + a tanh(...); 1 = non-leaky",
         "",
     ]
     for name in names:
@@ -161,13 +166,14 @@ def _c_exact(v: float) -> str:
     return s if ("." in s or "e" in s) else s + ".0"
 
 
-def write_fixed_header(model: str, arrays: dict, path: Path, cfg=fixedpoint.HW_CONFIG) -> dict:
+def write_fixed_header(model: str, arrays: dict, path: Path, cfg=fixedpoint.HW_CONFIG, leak: float = 1.0) -> dict:
     """weights_fixed.h: the five arrays in their hardware types (weight_t, bias_t, readout_weight_t,
     readout_bias_t), rounded with AP_RND / AP_SAT (spec section 5).
 
     Every literal is exactly representable in its type, so the implicit double -> ap_fixed conversion
     in the initializer is exact whatever its rounding mode. Returns the saturation counts.
     """
+    k = fixedpoint.leak_shift(leak)
     ints, fmts, clipped = quantize_weights(model, arrays, cfg)
     guard = "REFIT_WEIGHTS_FIXED_H"
     lines = [
@@ -186,6 +192,9 @@ def write_fixed_header(model: str, arrays: dict, path: Path, cfg=fixedpoint.HW_C
     for t, f in sorted(set(zip(_FIXED_TYPES, fmts)), key=lambda p: p[0]):
         lines.append(f"static_assert({t}::width == {f.W} && {t}::iwidth == {f.I}, "
                      f'"weights_fixed.h was generated for {t} = ap_fixed<{f.W},{f.I}>; re-run python/export.py");')
+    lines.append("")
+    lines.append(f"// Leak rate a = 2^-REFIT_LEAK_SHIFT (0 = non-leaky): x += AP_{cfg.blend_q}((tanh(...) - x) >> shift)")
+    lines.append(f"#define REFIT_LEAK_SHIFT {k}")
     lines.append("")
     for name, ctype, a, f in zip(FIXED_NAMES, _FIXED_TYPES, ints, fmts):
         vals = fixedpoint.to_float(a, f.F)
@@ -239,13 +248,13 @@ def read_bin(model: str, path: Path, n_in=data.N_IN, n_h=64, n_out=data.N_CLASSE
 # ---------------------------------------------------------------- golden vectors
 
 
-def compute_golden(model: str, arrays: dict, U: np.ndarray) -> dict[str, np.ndarray]:
+def compute_golden(model: str, arrays: dict, U: np.ndarray, leak: float = 1.0) -> dict[str, np.ndarray]:
     """Reference outputs for windows U [N][T][N_in]: float64 math on float32 weights, stored float32."""
     W = [a.astype(np.float64) for a in as_roles(model, check_arrays(model, arrays))]
     U = np.asarray(U, dtype=np.float32)
     x1s, xTs, zs = [], [], []
     for u in U.astype(np.float64):
-        xT, z, x1 = metrics.forward_window(*W, u, return_step1=True)
+        xT, z, x1 = metrics.forward_window(*W, u, return_step1=True, leak=leak)
         x1s.append(x1), xTs.append(xT), zs.append(z)
     logits = np.array(zs)
     return {
@@ -282,10 +291,10 @@ def _git_commit() -> str | None:
 
 
 def write_golden(model: str, arrays: dict, U_test: np.ndarray, out_dir: Path,
-                 n: int = GOLDEN_N, norm_path: Path = data.NORM_PATH) -> dict:
+                 n: int = GOLDEN_N, norm_path: Path = data.NORM_PATH, leak: float = 1.0) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    golden = compute_golden(model, arrays, U_test[:n])
+    golden = compute_golden(model, arrays, U_test[:n], leak=leak)
     files = {}
     for key, (fname, dtype, layout) in GOLDEN_FILES.items():
         a = np.ascontiguousarray(golden[key], dtype=np.dtype(dtype).newbyteorder("<"))
@@ -300,9 +309,11 @@ def write_golden(model: str, arrays: dict, U_test: np.ndarray, out_dir: Path,
         "byte_order": "little",
         "array_order": "row-major (C order)",
         "inputs": "normalized with norm.json: u = (raw - mean[c]) / std[c]",
-        "reference": "python/metrics.py forward_window; float32 weights promoted to float64, "
+        "reference": "python/metrics.py forward_window (leak rate below); float32 weights promoted to float64, "
                      "results rounded to float32; classes = argmax of float64 logits (lower index wins ties)",
         "initial_state": "zeros",
+        "leak": float(leak),
+        "leak_shift": fixedpoint.leak_shift(leak),
         "files": files,
         "weights": {name: {"file": f"../{name}", "sha256": _sha256(out_dir.parent / name)}
                     for name in ("weights.npz", "weights.h", "weights.bin", "weights_fixed.h")
@@ -324,7 +335,7 @@ FIXED_GOLDEN = {  # name -> (file, run_fixed "int" key, Config attribute of its 
 
 
 def write_golden_fixed(model: str, arrays: dict, U_test: np.ndarray, out_dir: Path, n: int = GOLDEN_N,
-                       cfg=fixedpoint.HW_CONFIG) -> dict:
+                       cfg=fixedpoint.HW_CONFIG, leak: float = 1.0) -> dict:
     """golden/fixed/: the golden windows through the bit-accurate model of the hardware.
 
     Each array is int32 LSB counts: value = int * 2^-F, F from the manifest. HLS C simulation of the
@@ -333,7 +344,7 @@ def write_golden_fixed(model: str, arrays: dict, U_test: np.ndarray, out_dir: Pa
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     roles = as_roles(model, check_arrays(model, arrays))
-    r = fixedpoint.run_fixed(roles, np.asarray(U_test[:n], dtype=np.float32), cfg, raw=True)
+    r = fixedpoint.run_fixed(roles, np.asarray(U_test[:n], dtype=np.float32), cfg, raw=True, leak=leak)
     _, _, clipped = quantize_weights(model, arrays, cfg)
     files, out = {}, {}
     for key, (fname, src, attr, layout) in FIXED_GOLDEN.items():
@@ -358,6 +369,8 @@ def write_golden_fixed(model: str, arrays: dict, U_test: np.ndarray, out_dir: Pa
         "reference": "python/fixedpoint.py run_fixed with HW_CONFIG (refit_common.h types, tanh_lut, "
                      "C semantics of acc += W * x); classes = argmax of the fixed logits, lower index wins ties",
         "config": cfg.describe(),
+        "leak": float(leak),
+        "leak_shift": fixedpoint.leak_shift(leak),
         "weights": {"file": "../../weights_fixed.h", "saturated": clipped},
         "stats": {k: v for k, v in r["stats"].items() if k != "weights_clipped"},
         "files": files,
@@ -390,27 +403,40 @@ def load_golden(golden_dir: Path) -> dict[str, np.ndarray]:
 
 
 def export_model(model: str, arrays: dict, U_test: np.ndarray, out_root: Path = data.ARTIFACTS_DIR,
-                 n_golden: int = GOLDEN_N, norm_path: Path = data.NORM_PATH) -> Path:
+                 n_golden: int = GOLDEN_N, norm_path: Path = data.NORM_PATH, leak: float = 1.0) -> Path:
     """Write weights.npz, weights.h, weights.bin, weights_fixed.h, golden/ and golden/fixed/ for `model`.
-    Returns the model directory."""
+    leak is the leaky-ESN leak rate a = 2^-k (1 = non-leaky, the default). Returns the model directory."""
     arrays = check_arrays(model, arrays)
+    leak = float(leak)
+    fixedpoint.leak_shift(leak)  # refuse leak rates the hardware cannot do, before writing anything
     d = model_dir(model, out_root)
     d.mkdir(parents=True, exist_ok=True)
-    np.savez(d / "weights.npz", **arrays)
-    write_header(model, arrays, d / "weights.h")
+    extra = {} if leak == 1.0 else {LEAK_KEY: np.float64(leak)}
+    np.savez(d / "weights.npz", **arrays, **extra)
+    write_header(model, arrays, d / "weights.h", leak=leak)
     write_bin(model, arrays, d / "weights.bin")
-    clipped = write_fixed_header(model, arrays, d / "weights_fixed.h")
+    clipped = write_fixed_header(model, arrays, d / "weights_fixed.h", leak=leak)
     if sum(clipped.values()):
         print(f"WARNING: {model}: {clipped} weights saturate in their hardware type (spec section 5 "
               "says to widen that type)")
-    write_golden(model, arrays, U_test, d / "golden", n=n_golden, norm_path=norm_path)
-    write_golden_fixed(model, arrays, U_test, d / "golden" / "fixed", n=n_golden)
+    write_golden(model, arrays, U_test, d / "golden", n=n_golden, norm_path=norm_path, leak=leak)
+    write_golden_fixed(model, arrays, U_test, d / "golden" / "fixed", n=n_golden, leak=leak)
     return d
 
 
+LEAK_KEY = "leak"  # optional 0-d entry in weights.npz; absent means 1 (non-leaky)
+
+
 def load_weights(model: str, root: Path = data.ARTIFACTS_DIR) -> dict[str, np.ndarray]:
+    """The five weight arrays (without the optional leak entry; see load_leak)."""
     with np.load(model_dir(model, root) / "weights.npz") as z:
-        return check_arrays(model, {k: z[k] for k in z.files})
+        return check_arrays(model, {k: z[k] for k in z.files if k != LEAK_KEY})
+
+
+def load_leak(model: str, root: Path = data.ARTIFACTS_DIR) -> float:
+    """Leak rate stored in weights.npz, 1.0 (non-leaky) when there is none."""
+    with np.load(model_dir(model, root) / "weights.npz") as z:
+        return float(z[LEAK_KEY]) if LEAK_KEY in z.files else 1.0
 
 
 def main() -> None:
@@ -419,7 +445,7 @@ def main() -> None:
     args = ap.parse_args()
     arrays = load_weights(args.model)
     splits, _ = data.load_splits()
-    d = export_model(args.model, arrays, splits["test"].X)
+    d = export_model(args.model, arrays, splits["test"].X, leak=load_leak(args.model))
     print(f"wrote {d.relative_to(data.REPO_ROOT)}")
 
 

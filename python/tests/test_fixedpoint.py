@@ -211,3 +211,54 @@ def test_cli_artifacts_option_reads_and_writes_next_to_that_dir(tmp_path, monkey
     assert f"--artifacts {root.resolve().as_posix()}" in (out / "quant_esn.md").read_text()
     fp.main(["--model", "esn", "--artifacts", str(root), "--report-only"])  # reads back from the same dir
     assert fp.out_dir_for(fp.ARTIFACTS_DIR) == fp.OUT_DIR == fp.out_dir_for(data.ARTIFACTS_DIR)
+
+
+# ---------------------------------------------------------------- leaky update (plan task 2.5)
+
+
+def test_leak_shift_accepts_powers_of_two_only():
+    assert [fp.leak_shift(2.0 ** -k) for k in range(fp.LEAK_SHIFT_MAX + 1)] == list(range(fp.LEAK_SHIFT_MAX + 1))
+    for bad in (0.1, 0.3, 0.0, -0.5, 1.5, 2.0 ** -(fp.LEAK_SHIFT_MAX + 1)):
+        with pytest.raises(ValueError):
+            fp.leak_shift(bad)
+
+
+def _leaky_reference(roles, U, cfg, k):
+    """Window loop with the blend written out in plain Python integers: x += floor((y - x + 2^(k-1)) / 2^k)
+    (AP_RND = round half up). Reuses _mac and the tanh model, which have their own tests."""
+    qw, _ = fp.quantize_model(roles, cfg)
+    sF = cfg.state.F
+    out = []
+    for u in U:
+        Ui = fp.from_float(np.asarray(u, np.float32).astype(np.float64)[None], cfg.input)  # as run_fixed
+        x = np.zeros((1, qw["W_rec"].shape[0]), dtype=np.int64)
+        for t in range(Ui.shape[1]):
+            acc, _ = fp._mac([(qw["W_rec"], cfg.weight.F, x, sF), (qw["W_in"], cfg.weight.F, Ui[:, t], cfg.input.F)],
+                             qw["b"], cfg.bias.F, cfg.accum)
+            y = cfg.tanh.eval_int(acc, cfg.accum.F, replace(cfg.state, o="SAT", W=cfg.state.W + 2, I=cfg.state.I + 2))
+            x = np.array([[int(xi) + ((int(yi) - int(xi) + (1 << (k - 1))) >> k)
+                           for xi, yi in zip(x[0], y[0])]], dtype=np.int64)
+        out.append(x[0])
+    return np.array(out)
+
+
+@pytest.mark.parametrize("k", [1, 4, 6])
+def test_leaky_run_fixed_matches_integer_reference_and_float(k):
+    rng = np.random.default_rng(40 + k)
+    roles = _random_roles(rng)
+    U = rng.standard_normal((3, 128, 6))
+    cfg, a = fp.HW_CONFIG, 2.0 ** -k
+    r = fp.run_fixed(roles, U, cfg, raw=True, leak=a)
+    np.testing.assert_array_equal(r["int"]["x_T"], _leaky_reference(roles, U, cfg, k))
+    assert r["stats"]["state_overflow"] == 0
+    ref = fp.run_float(roles, U, leak=a)
+    assert np.abs(r["x_T"] - ref["x_T"]).max() < 5e-3
+
+
+def test_leak_one_is_the_plain_update():
+    rng = np.random.default_rng(50)
+    roles, U = _random_roles(rng), rng.standard_normal((4, 128, 6))
+    a, b = fp.run_fixed(roles, U, fp.HW_CONFIG, raw=True), fp.run_fixed(roles, U, fp.HW_CONFIG, raw=True, leak=1.0)
+    for key in ("x_1", "x_T", "z"):
+        np.testing.assert_array_equal(a["int"][key], b["int"][key])
+    np.testing.assert_array_equal(fp.run_float(roles, U)["x_T"], fp.run_float(roles, U, leak=1.0)["x_T"])

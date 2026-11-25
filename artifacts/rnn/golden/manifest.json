@@ -6,8 +6,10 @@
   "byte_order": "little",
   "array_order": "row-major (C order)",
   "inputs": "normalized with norm.json: u = (raw - mean[c]) / std[c]",
-  "reference": "python/metrics.py forward_window; float32 weights promoted to float64, results rounded to float32; classes = argmax of float64 logits (lower index wins ties)",
+  "reference": "python/metrics.py forward_window (leak rate below); float32 weights promoted to float64, results rounded to float32; classes = argmax of float64 logits (lower index wins ties)",
   "initial_state": "zeros",
+  "leak": 1.0,
+  "leak_shift": 0,
   "files": {
     "inputs": {
       "file": "inputs.bin",
@@ -67,7 +69,7 @@
     },
     "weights.h": {
       "file": "../weights.h",
-      "sha256": "2e72a087314b7d7de9a7b09defb5eb6f3c89918619ffac212c4610527175373b"
+      "sha256": "b02f89ac5c24d610d1c8f5844364ac47b7eef6c3a8708253910d83b757bea6f5"
     },
     "weights.bin": {
       "file": "../weights.bin",
@@ -75,12 +77,12 @@
     },
     "weights_fixed.h": {
       "file": "../weights_fixed.h",
-      "sha256": "cb4e2d3c364938c26bcbd47dc4ed20edb10844bb46137cd4548408ecf97f8feb"
+      "sha256": "a11166122175c2268c69c2045b85d60ce6956b5878f6923031da144d983a32e5"
     }
   },
   "norm": {
     "file": "../../norm.json",
     "sha256": "4c132fc4b7df5f493a50d6c8aa09e1277f219113703b47438158937e23fb8215"
   },
-  "source_commit": "1ff10c2bc4a65134c17e899e466744733bfc0fe2+dirty"
+  "source_commit": "f3d68dbdde83502155dfa5bcbc3e5b547cfebc7f+dirty"
 }

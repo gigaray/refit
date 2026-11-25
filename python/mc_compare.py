@@ -81,16 +81,18 @@ def evaluate_model(model: str, X: np.ndarray, y: np.ndarray, root: Path = data.A
     """Accuracy/F1 (float32 forward_batch, as in rnn.py final) and batch-1 latency over all of X."""
     arrays = export.load_weights(model, root=root)
     W = export.as_roles(model, arrays)  # float32
+    leak = export.load_leak(model, root=root)
     X = np.asarray(X, dtype=np.float32)
-    _, Z = metrics.forward_batch(*W, X)
+    _, Z = metrics.forward_batch(*W, X, leak=leak)
     cls = metrics.classification_metrics(y, metrics.predict(Z), n_classes=data.N_CLASSES)
     n_h, n_in = W[0].shape
     n_out = W[3].shape[0]
-    t = metrics.time_per_window(lambda u: metrics.forward_window(*W, u), X, **timing)
+    t = metrics.time_per_window(lambda u: metrics.forward_window(*W, u, leak=leak), X, **timing)
     t.pop("samples_us")
     return {
         "model": model,
         "dims": {"n_in": n_in, "n_h": n_h, "n_out": n_out, "T": int(X.shape[1])},
+        "leak": leak,
         "test": cls,
         "params": metrics.param_counts(arrays, trainable=TRAINABLE[model]),
         "macs": metrics.mac_counts(n_in, n_h, n_out, int(X.shape[1])),
