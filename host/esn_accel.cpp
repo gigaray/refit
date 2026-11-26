@@ -219,12 +219,6 @@ int esn_accel_infer(esn_accel_t* accel, const float input[128][6], float logits[
 
     return predicted_class;
 }
-    for (int i = 0; i < 6; i++) {
-        logits[i] = fixed32_10_to_float(output_fixed[i]);
-    }
-
-    return predicted_class;
-}
 
 int esn_accel_infer_timed(esn_accel_t* accel, const float input[128][6],
                           float logits[6], esn_perf_t* perf) {
