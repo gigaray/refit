@@ -1,9 +1,12 @@
 # ReFIT Vivado Bitstream Build Script
 # Automated synthesis, implementation, and bitstream generation
 
-set proj_dir "../../build/vivado"
+# Paths are relative to this script, so it works from any working directory.
+set repo [file normalize [file join [file dirname [file normalize [info script]]] ..]]
+set proj_dir [file join $repo build vivado]
 set proj_name "refit_esn"
 
+file mkdir [file join $proj_dir reports]
 puts "=== Opening ReFIT ESN Project ==="
 open_project ${proj_dir}/${proj_name}.xpr
 
@@ -22,7 +25,7 @@ set_property top esn_system_wrapper [current_fileset]
 # Run synthesis
 puts "=== Running Synthesis ==="
 reset_run synth_1
-launch_runs synth_1 -jobs 4
+launch_runs synth_1 -jobs 8
 wait_on_run synth_1
 
 # Check synthesis results
@@ -39,7 +42,7 @@ report_timing_summary -file ${proj_dir}/reports/post_synth_timing.rpt
 # Run implementation
 puts "=== Running Implementation ==="
 reset_run impl_1
-launch_runs impl_1 -jobs 4
+launch_runs impl_1 -jobs 8
 wait_on_run impl_1
 
 # Check implementation results
@@ -56,9 +59,12 @@ report_power -file ${proj_dir}/reports/post_impl_power.rpt
 
 # Generate bitstream
 puts "=== Generating Bitstream ==="
-launch_runs impl_1 -to_step write_bitstream -jobs 4
+launch_runs impl_1 -to_step write_bitstream -jobs 8
 wait_on_run impl_1
 
+# XSA with the bitstream, for generating the device-tree overlay (board/kria_app/refit_esn.dtso)
+if {[get_property PROGRESS [get_runs impl_1]] != "100%"} { puts "ERROR: write_bitstream failed"; exit 1 }
+write_hw_platform -fixed -include_bit -force -file [file join $proj_dir refit_esn.xsa]
 puts "=== Build Complete ==="
 puts "Bitstream: ${proj_dir}/${proj_name}.runs/impl_1/esn_system_wrapper.bit"
 puts "Reports: ${proj_dir}/reports/"

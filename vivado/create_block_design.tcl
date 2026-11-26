@@ -2,13 +2,18 @@
 # Creates Zynq UltraScale+ block design with ESN accelerator IP for KR260
 
 # Project settings
+# Paths are relative to this script, so it works from any working directory.
+set repo [file normalize [file join [file dirname [file normalize [info script]]] ..]]
 set proj_name "refit_esn"
-set proj_dir "../../build/vivado"
+set proj_dir [file join $repo build vivado]
 set part "xck26-sfvc784-2LV-c"
 set board_part "xilinx.com:kr260_som:part0:1.1"
 
-# HLS IP location
-set hls_ip_repo "../../build/hls_top/esn_top_ip"
+# HLS IP location (unpacked by export_design in hls/top/run_hls.tcl)
+set hls_ip_repo [file join $repo build hls_top esn_top solution1 impl ip]
+if {![file exists [file join $hls_ip_repo component.xml]]} {
+    error "HLS IP not found at $hls_ip_repo. Run hls/top/run_hls.tcl first (it synthesizes and exports the IP)."
+}
 
 puts "=== Creating ReFIT ESN Block Design ==="
 puts "Part: $part"
@@ -41,6 +46,7 @@ set_property -dict [list \
     CONFIG.PSU__MAXIGP0__DATA_WIDTH {32} \
     CONFIG.PSU__SAXIGP2__DATA_WIDTH {64} \
     CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ {100} \
+    CONFIG.PSU__CRL_APB__PL0_REF_CTRL__SRCSEL {IOPLL} \
 ] [get_bd_cells zynq_ultra_ps_e_0]
 
 # Enable PL clock

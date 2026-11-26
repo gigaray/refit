@@ -22,20 +22,9 @@ int test_simple() {
     class_t predicted_class;
     logit_t logits[N_OUT];
 
-    // Control/status
-    ap_uint<32> control = CTRL_START;
-    ap_uint<32> status = 0;
-
-    // Run accelerator
-    esn_accelerator(input_window, &predicted_class, logits, &control, &status);
-
-    // Check status
-    if (status & STATUS_DONE) {
-        printf("Accelerator completed successfully\n");
-    } else {
-        printf("ERROR: Accelerator did not complete\n");
-        return -1;
-    }
+    // Run accelerator (ap_ctrl_hs: start/done are handled by the generated control registers)
+    esn_accelerator(input_window, logits, &predicted_class);
+    printf("Accelerator completed\n");
 
     printf("Predicted class: %d\n", predicted_class.to_int());
     printf("Logits: [");
@@ -43,14 +32,6 @@ int test_simple() {
         printf("%.6f%s", logits[i].to_float(), i < N_OUT - 1 ? ", " : "");
     }
     printf("]\n");
-
-    // Test reset
-    control = CTRL_RESET;
-    esn_accelerator(input_window, &predicted_class, logits, &control, &status);
-
-    if (status & STATUS_IDLE) {
-        printf("Reset successful\n");
-    }
 
     printf("Test PASSED\n\n");
     return 0;

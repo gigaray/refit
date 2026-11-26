@@ -95,7 +95,7 @@ def test_gxx_testbench_steps_pass_on_the_rnn(tmp_path, monkeypatch):
     for step in (el.step_readout, el.step_golden):
         r = step(ctx)
         assert r["status"] == "PASS", r["detail"]
-    assert "bit-exact 7/7 stages" in r["detail"]
+    assert "bit-exact 6/6 stages" in r["detail"]  # 7th stage (old status register) went with PR #9's ap_ctrl_hs
 
 
 def test_files_step_checks_the_leak_rate(temp_export, monkeypatch):

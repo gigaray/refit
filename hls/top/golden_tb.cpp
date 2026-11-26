@@ -1,6 +1,6 @@
 // End-to-end golden testbench for the top IP (plan task 3.6; spec sections 4-6).
 //
-// Usage: golden_tb <model_dir>        e.g. E:/Projects/refit/artifacts/rnn
+// Usage: golden_tb <model_dir> [n_windows]   e.g. E:/Projects/refit/artifacts/rnn (all 64 windows by default)
 // The design must be compiled with -I<model_dir> so esn_top.cpp picks up that model's weights_fixed.h.
 //
 // Reads <model_dir>/golden/ (float reference, python/metrics.py) and <model_dir>/golden/fixed/
@@ -11,7 +11,7 @@
 //   2. reservoir_kernel, one step from x = 0 == state_step1_q                        bit-exact
 //   3. reservoir_kernel, T steps == final_state_q                                     bit-exact
 //   4. esn_accelerator (full IP: T steps + readout_kernel) logits == logits_q,
-//      class == classes_q, status == DONE                                             bit-exact
+//      class == classes_q (start/done is the ap_ctrl_hs handshake, checked by C/RTL co-sim)  bit-exact
 //   5. spec section 6 vs. float golden: max |dx[T]| <= 1e-2, max |dz| <= 2e-2,
 //      class agreement >= 99%
 // RNN weights work here because the RNN update is the dense ESN update (same equation).
@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -51,9 +52,12 @@ struct Count {
 };
 
 int main(int argc, char **argv) {
-    if (argc < 2) { std::printf("usage: golden_tb <model_dir>\n"); return 2; }
+    if (argc < 2) { std::printf("usage: golden_tb <model_dir> [n_windows]\n"); return 2; }
     const std::string dir = argv[1], gd = dir + "/golden/", fd = dir + "/golden/fixed/";
-    const int N = 64;  // golden windows (spec section 4)
+    // Golden files hold 64 windows (spec section 4); an optional 2nd arg checks only the first n
+    // (C/RTL co-sim costs ~28k simulated cycles per window).
+    int N = 64;
+    if (argc > 2 && std::atoi(argv[2]) > 0 && std::atoi(argv[2]) < 64) N = std::atoi(argv[2]);
 
     std::vector<float> u_f, x1_f, xT_f, z_f, wts;
     std::vector<int32_t> cls, u_q, x1_q, xT_q, z_q, cls_q;
@@ -89,7 +93,7 @@ int main(int argc, char **argv) {
     typedef ap_fixed<input_t::width, input_t::iwidth, AP_RND_CONV, AP_SAT> input_cvt_t;  // host lrintf + clamp
     Count c_u("1. input conversion vs inputs_q"), c_x1("2. reservoir step 1 vs state_step1_q"),
           c_xT("3. reservoir T steps vs final_state_q"), c_z("4. IP logits vs logits_q"),
-          c_c("4. IP class vs classes_q"), c_s("4. IP status == DONE");
+          c_c("4. IP class vs classes_q");
     double dx1 = 0, dxT = 0, dz = 0;
     int agree = 0;
 
@@ -122,9 +126,7 @@ int main(int argc, char **argv) {
         // 4. The whole IP, the way the host drives it.
         class_t c_hw = 0;
         logit_t z[N_OUT];
-        ap_uint<32> control = CTRL_START, status = 0;
-        esn_accelerator(win, &c_hw, z, &control, &status);
-        c_s.add(status == STATUS_DONE);
+        esn_accelerator(win, z, &c_hw);
         for (int i = 0; i < N_OUT; i++) {
             c_z.add(same(z[i], z_q[size_t(n) * N_OUT + i]));
             dz = std::fmax(dz, std::fabs(z[i].to_double() - z_f[size_t(n) * N_OUT + i]));
@@ -139,7 +141,7 @@ int main(int argc, char **argv) {
                 REFIT_LEAK_SHIFT ? "; reservoir_kernel must apply x += AP_RND((y - x) >> shift)" : ", non-leaky");
 #endif
     std::printf("bit-exact vs python/fixedpoint.py (golden/fixed/):\n");
-    for (const Count *c : {&c_w, &c_u, &c_x1, &c_xT, &c_z, &c_c, &c_s}) c->print();
+    for (const Count *c : {&c_w, &c_u, &c_x1, &c_xT, &c_z, &c_c}) c->print();
     const double lim_x = 1e-2, lim_z = 2e-2;
     const bool ok_x = dxT <= lim_x, ok_z = dz <= lim_z, ok_c = agree >= 0.99 * N;
     std::printf("spec section 6 vs. float golden:\n");
@@ -149,7 +151,7 @@ int main(int argc, char **argv) {
     std::printf("  class agreement                  %d / %d (>= 99%%) %s\n", agree, N, ok_c ? "ok" : "FAIL");
 
     bool pass = ok_x && ok_z && ok_c;
-    for (const Count *c : {&c_w, &c_u, &c_x1, &c_xT, &c_z, &c_c, &c_s}) pass = pass && c->bad == 0;
+    for (const Count *c : {&c_w, &c_u, &c_x1, &c_xT, &c_z, &c_c}) pass = pass && c->bad == 0;
     std::printf("%s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

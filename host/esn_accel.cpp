@@ -41,6 +41,12 @@ static float fixed32_10_to_float(uint32_t value) {
     return (float)fixed / (float)(1 << 22);
 }
 
+// Write a 64-bit buffer address to an s_axilite address register (low word, then high word)
+static void write_addr64(esn_accel_t* accel, uint32_t reg, uint64_t phys) {
+    esn_accel_write_reg(accel, reg, (uint32_t)(phys & 0xFFFFFFFFu));
+    esn_accel_write_reg(accel, reg + 4, (uint32_t)(phys >> 32));
+}
+
 // ============================================================================
 // Initialization and cleanup
 // ============================================================================
@@ -89,9 +95,10 @@ int esn_accel_init(esn_accel_t* accel, uint32_t base_addr, size_t reg_size) {
     accel->input_phys = 0;   // TODO: Get physical address
     accel->output_phys = 0;  // TODO: Get physical address
 
-    // Reset accelerator
-    esn_accel_write_reg(accel, ESN_REG_CONTROL, CTRL_RESET);
-    usleep(1000);
+    // ap_ctrl_hs has no reset register; just check the core is idle
+    if (esn_accel_reset(accel) != 0) {
+        fprintf(stderr, "Warning: accelerator not idle after init\n");
+    }
 
     return 0;
 }
@@ -186,14 +193,8 @@ int esn_accel_infer(esn_accel_t* accel, const float input[128][6], float logits[
 
     // Configure input/output buffer addresses (64-bit addresses)
     // Write lower 32 bits, then upper 32 bits
-    if (accel->input_phys) {
-        esn_accel_write_reg(accel, ESN_REG_INPUT_WINDOW, accel->input_phys & 0xFFFFFFFF);
-        esn_accel_write_reg(accel, ESN_REG_INPUT_WINDOW + 4, (accel->input_phys >> 32) & 0xFFFFFFFF);
-    }
-    if (accel->output_phys) {
-        esn_accel_write_reg(accel, ESN_REG_LOGITS, accel->output_phys & 0xFFFFFFFF);
-        esn_accel_write_reg(accel, ESN_REG_LOGITS + 4, (accel->output_phys >> 32) & 0xFFFFFFFF);
-    }
+    if (accel->input_phys) write_addr64(accel, ESN_REG_INPUT_WINDOW, accel->input_phys);
+    if (accel->output_phys) write_addr64(accel, ESN_REG_LOGITS, accel->output_phys);
 
     // Start accelerator (write 1 to bit 0 of AP_CTRL)
     esn_accel_write_reg(accel, ESN_REG_AP_CTRL, AP_CTRL_START);
@@ -239,15 +240,11 @@ int esn_accel_infer_timed(esn_accel_t* accel, const float input[128][6],
     perf->transfer_in_ms = get_time_ms() - t_xfer_in_start;
 
     // Configure and start
-    if (accel->input_phys) {
-        esn_accel_write_reg(accel, ESN_REG_INPUT_ADDR, accel->input_phys);
-    }
-    if (accel->output_phys) {
-        esn_accel_write_reg(accel, ESN_REG_OUTPUT_ADDR, accel->output_phys);
-    }
+    if (accel->input_phys) write_addr64(accel, ESN_REG_INPUT_WINDOW, accel->input_phys);
+    if (accel->output_phys) write_addr64(accel, ESN_REG_LOGITS, accel->output_phys);
 
     double t_kernel_start = get_time_ms();
-    esn_accel_write_reg(accel, ESN_REG_CONTROL, CTRL_START);
+    esn_accel_write_reg(accel, ESN_REG_AP_CTRL, AP_CTRL_START);
 
     // Wait for completion
     if (esn_accel_wait_done(accel, 10000000) != 0) {
@@ -257,7 +254,7 @@ int esn_accel_infer_timed(esn_accel_t* accel, const float input[128][6],
 
     // Transfer output
     double t_xfer_out_start = get_time_ms();
-    int predicted_class = (int)esn_accel_read_reg(accel, ESN_REG_CLASS);
+    int predicted_class = (int)esn_accel_read_reg(accel, ESN_REG_PREDICTED_CLASS);
     uint32_t* output_fixed = (uint32_t*)accel->output_buf;
     for (int i = 0; i < 6; i++) {
         logits[i] = fixed32_10_to_float(output_fixed[i]);

@@ -61,7 +61,15 @@ void reservoir_kernel(
 
     // Update state
     UPDATE_LOOP: for (int i = 0; i < N_H; i++) {
+#if defined(REFIT_LEAK_SHIFT) && REFIT_LEAK_SHIFT > 0
+        // Leaky ESN, a = 2^-REFIT_LEAK_SHIFT: x += AP_RND((y - x) >> shift). The difference and the
+        // shift are exact in d; one rounding to state_t's grid; the sum stays in [-1, 1] (no overflow).
+        ap_fixed<state_t::width + 1 + REFIT_LEAK_SHIFT, state_t::iwidth + 1> d = x_new[i] - x_prev[i];
+        d >>= REFIT_LEAK_SHIFT;
+        x_prev[i] += ap_fixed<state_t::width, state_t::iwidth, AP_RND>(d);
+#else
         x_prev[i] = x_new[i];
+#endif
     }
 }
 
@@ -100,6 +108,15 @@ void esn_accelerator(
         x[i] = state_t(0);
     }
 
+    // Burst-read the whole window into on-chip memory once (one m_axi burst instead of 6 single
+    // reads per time step, each paying the full DDR round trip).
+    input_t u_buf[T * N_IN];
+    #pragma HLS ARRAY_PARTITION variable=u_buf cyclic factor=6
+    LOAD_WINDOW: for (int k = 0; k < T * N_IN; k++) {
+        #pragma HLS PIPELINE II=1
+        u_buf[k] = input_window[k];
+    }
+
     // Process T time steps
     TIME_LOOP: for (int t = 0; t < T; t++) {
         #pragma HLS LOOP_TRIPCOUNT min=128 max=128
@@ -110,7 +127,7 @@ void esn_accelerator(
 
         LOAD_INPUT: for (int i = 0; i < N_IN; i++) {
             #pragma HLS UNROLL
-            u[i] = input_window[t * N_IN + i];
+            u[i] = u_buf[t * N_IN + i];
         }
 
         // Update reservoir state
