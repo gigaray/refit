@@ -1,0 +1,3 @@
+# Files here run on the KR260 (Linux): keep LF line endings in every checkout, also on Windows,
+# so they can be copied to the board as they are (a CRLF shell script fails under sh).
+* text=auto eol=lf

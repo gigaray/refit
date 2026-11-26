@@ -1,0 +1,4 @@
+all:
+{
+    refit_esn.bit
+}

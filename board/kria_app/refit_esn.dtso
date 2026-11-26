@@ -1,0 +1,35 @@
+/dts-v1/;
+/plugin/;
+/*
+ * Device-tree overlay for the refit-esn Kria app (KR260, Ubuntu 24.04, dfx-mgr / xmutil).
+ * Compile: dtc -@ -O dtb -o refit_esn.dtbo refit_esn.dtso
+ *
+ * Generated with sdtgen + lopper (xlnx_overlay_dt, full) from the block design's XSA (Vivado 2026.1),
+ * then edited by hand in two places (marked below). Regenerate only if the block design's PS-PL ports
+ * or clocks change; see docs/kr260_walkthrough.md.
+ */
+&fpga_full {
+	firmware-name = "refit_esn.bit.bin";
+	/* Edit 1: PL resets on fpga_full too, as in the stock k26-starter-kits overlay. */
+	resets = <&zynqmp_reset 116>, <&zynqmp_reset 117>, <&zynqmp_reset 118>, <&zynqmp_reset 119>;
+	clocking0: clocking0 {
+		compatible = "xlnx,fclk";
+		assigned-clocks = <&zynqmp_clk 71>;
+		/* Edit 2: 100 MHz (spec). The XSA said 96968727 because of PS PLL rounding in the block design. */
+		assigned-clock-rates = <100000000>;
+		#clock-cells = <0>;
+		clock-output-names = "fabric_clk";
+		clocks = <&zynqmp_clk 71>;
+	};
+	afi0: afi0 {
+		compatible = "xlnx,afi-fpga";
+		resets = <&zynqmp_reset 116>, <&zynqmp_reset 117>, <&zynqmp_reset 118>, <&zynqmp_reset 119>;
+		/*
+		 * Required. Sets the PS-PL port widths to match the block design: M_AXI_HPM0_FPD 32 bit
+		 * (register access) and S_AXI_HP0_FPD 64 bit (the accelerator's DDR reads/writes).
+		 * The boot firmware leaves both at 128 bit; without this, register and DMA traffic breaks.
+		 */
+		config-afi = < 0 0>, <1 0>, <2 0>, <3 0>, <4 1>, <5 1>, <6 0>, <7 0>, <8 0>, <9 0>, <10 0>, <11 0>, <12 0>, <13 0>, <14 0x800>, <15 0x000>;
+	};
+};
+/* The accelerator's &amba node was dropped: no kernel driver; the test programs use /dev/mem at 0xA0000000. */
