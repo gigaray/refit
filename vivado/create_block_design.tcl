@@ -35,9 +35,11 @@ create_bd_cell -type ip -vlnv xilinx.com:ip:zynq_ultra_ps_e:3.5 zynq_ultra_ps_e_
 # Apply KR260 board preset
 set_property -dict [list \
     CONFIG.PSU__USE__M_AXI_GP0 {1} \
+    CONFIG.PSU__USE__S_AXI_GP2 {1} \
     CONFIG.PSU__USE__M_AXI_GP1 {0} \
     CONFIG.PSU__USE__M_AXI_GP2 {0} \
     CONFIG.PSU__MAXIGP0__DATA_WIDTH {32} \
+    CONFIG.PSU__SAXIGP2__DATA_WIDTH {64} \
     CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ {100} \
 ] [get_bd_cells zynq_ultra_ps_e_0]
 
@@ -68,15 +70,24 @@ if {[file exists $hls_ip_repo]} {
 }
 
 # ============================================================================
-# Add AXI Interconnect
+# Add AXI Interconnects
 # ============================================================================
 
-puts "Adding AXI interconnect..."
-create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 axi_interconnect_0
+puts "Adding AXI interconnects..."
+
+# GP interconnect: PS master to accelerator control (s_axilite)
+create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 axi_interconnect_gp
 set_property -dict [list \
     CONFIG.NUM_MI {1} \
     CONFIG.NUM_SI {1} \
-] [get_bd_cells axi_interconnect_0]
+] [get_bd_cells axi_interconnect_gp]
+
+# HP interconnect: Accelerator m_axi masters to PS HP0 slave (DDR access)
+create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 axi_interconnect_hp
+set_property -dict [list \
+    CONFIG.NUM_MI {1} \
+    CONFIG.NUM_SI {2} \
+] [get_bd_cells axi_interconnect_hp]
 
 # ============================================================================
 # Add Processor System Reset
@@ -91,11 +102,17 @@ create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 proc_sys_reset_0
 
 puts "Connecting components..."
 
-# Clock connections
+# Clock connections - all to PL clock 0 (100 MHz)
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
-               [get_bd_pins axi_interconnect_0/ACLK] \
-               [get_bd_pins axi_interconnect_0/S00_ACLK] \
-               [get_bd_pins axi_interconnect_0/M00_ACLK] \
+               [get_bd_pins zynq_ultra_ps_e_0/maxihpm0_fpd_aclk] \
+               [get_bd_pins zynq_ultra_ps_e_0/saxihp0_fpd_aclk] \
+               [get_bd_pins axi_interconnect_gp/ACLK] \
+               [get_bd_pins axi_interconnect_gp/S00_ACLK] \
+               [get_bd_pins axi_interconnect_gp/M00_ACLK] \
+               [get_bd_pins axi_interconnect_hp/ACLK] \
+               [get_bd_pins axi_interconnect_hp/S00_ACLK] \
+               [get_bd_pins axi_interconnect_hp/S01_ACLK] \
+               [get_bd_pins axi_interconnect_hp/M00_ACLK] \
                [get_bd_pins proc_sys_reset_0/slowest_sync_clk]
 
 if {[file exists $hls_ip_repo]} {
@@ -111,9 +128,13 @@ connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_resetn0] \
                [get_bd_pins proc_sys_reset_0/ext_reset_in]
 
 connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
-               [get_bd_pins axi_interconnect_0/ARESETN] \
-               [get_bd_pins axi_interconnect_0/S00_ARESETN] \
-               [get_bd_pins axi_interconnect_0/M00_ARESETN]
+               [get_bd_pins axi_interconnect_gp/ARESETN] \
+               [get_bd_pins axi_interconnect_gp/S00_ARESETN] \
+               [get_bd_pins axi_interconnect_gp/M00_ARESETN] \
+               [get_bd_pins axi_interconnect_hp/ARESETN] \
+               [get_bd_pins axi_interconnect_hp/S00_ARESETN] \
+               [get_bd_pins axi_interconnect_hp/S01_ARESETN] \
+               [get_bd_pins axi_interconnect_hp/M00_ARESETN]
 
 if {[file exists $hls_ip_repo]} {
     connect_bd_net [get_bd_pins proc_sys_reset_0/peripheral_aresetn] \
@@ -123,15 +144,23 @@ if {[file exists $hls_ip_repo]} {
                    [get_bd_pins esn_accelerator_placeholder/s_axi_aresetn]
 }
 
-# AXI connections
+# GP AXI connections: PS master -> accelerator s_axilite control
 connect_bd_intf_net [get_bd_intf_pins zynq_ultra_ps_e_0/M_AXI_HPM0_FPD] \
-                    [get_bd_intf_pins axi_interconnect_0/S00_AXI]
+                    [get_bd_intf_pins axi_interconnect_gp/S00_AXI]
 
 if {[file exists $hls_ip_repo]} {
-    connect_bd_intf_net [get_bd_intf_pins axi_interconnect_0/M00_AXI] \
+    connect_bd_intf_net [get_bd_intf_pins axi_interconnect_gp/M00_AXI] \
                         [get_bd_intf_pins esn_accelerator_0/s_axi_control]
+
+    # HP AXI connections: Accelerator m_axi masters -> PS HP0 slave (DDR)
+    connect_bd_intf_net [get_bd_intf_pins esn_accelerator_0/m_axi_gmem0] \
+                        [get_bd_intf_pins axi_interconnect_hp/S00_AXI]
+    connect_bd_intf_net [get_bd_intf_pins esn_accelerator_0/m_axi_gmem1] \
+                        [get_bd_intf_pins axi_interconnect_hp/S01_AXI]
+    connect_bd_intf_net [get_bd_intf_pins axi_interconnect_hp/M00_AXI] \
+                        [get_bd_intf_pins zynq_ultra_ps_e_0/S_AXI_HP0_FPD]
 } else {
-    connect_bd_intf_net [get_bd_intf_pins axi_interconnect_0/M00_AXI] \
+    connect_bd_intf_net [get_bd_intf_pins axi_interconnect_gp/M00_AXI] \
                         [get_bd_intf_pins esn_accelerator_placeholder/S_AXI]
 }
 

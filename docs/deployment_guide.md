@@ -21,7 +21,7 @@ Complete guide for deploying the ESN accelerator to the AMD Kria KR260 robotics 
 - **Power supply**: 12V DC, ≥3A (included with kit)
 - **MicroSD card**: 16GB+ (Class 10 or better)
 - **Network**: Ethernet cable or USB-Ethernet adapter
-- **Optional**: USB-UART adapter for serial console
+- **Optional**: USB-UART adapter for serial console (note: only one console port available)
 
 ### Physical Connections
 
@@ -40,18 +40,37 @@ KR260 Board Layout:
 2. Connect Ethernet to local network
 3. Connect power (board will auto-boot)
 4. Optional: Connect USB-UART for console (115200 baud, 8N1)
+   - Note: Expect one console UART, not multiple ports
 
 ### Board Indicators
 
 - **Green LED**: Power good
-- **Blue LED**: FPGA configured
-- **Orange LED**: Boot in progress
+- **Blue LED**: FPGA configured (indicator behavior may vary)
+- **Orange LED**: Boot in progress (indicator behavior may vary)
+
+**Note**: LED meanings are not comprehensively documented by AMD
 
 ## Board Preparation
 
 ### Initial Setup
 
-#### Option A: Pre-Built Ubuntu Image
+#### Option A: Recommended - Ubuntu 24.04 Server (Ronnie's Setup)
+
+```bash
+# Download Ubuntu 24.04 LTS Server for ARM64
+# Use Raspberry Pi Imager (available for Windows/Mac/Linux)
+# - Select: Other general-purpose OS → Ubuntu → Ubuntu Server 24.04 LTS (64-bit)
+# - Storage: Select your microSD card
+# - Write
+
+# Raspberry Pi Imager automatically:
+# - Writes the image
+# - Sets up initial user/password
+# - Configures SSH if enabled in settings
+# - Handles partition resizing
+```
+
+#### Option B: Alternative - Ubuntu 22.04 (Original Guide)
 
 ```bash
 # Download Canonical Ubuntu 22.04 for KR260
@@ -73,10 +92,10 @@ Follow AMD's official guide: [Kria KR260 Getting Started](https://www.xilinx.com
 
 ```bash
 # Find board IP (check router DHCP table or use serial console)
-# Default hostname: ubuntu
+# Default hostname: ubuntu (may vary based on setup)
 
 ssh ubuntu@<ip-address>
-# Default password: ubuntu (will prompt to change)
+# Password depends on what you set during imaging
 
 # Update system
 sudo apt update && sudo apt upgrade -y
@@ -88,8 +107,11 @@ sudo apt install -y \
     python3-pip \
     git
 
-# Install FPGA utilities
-sudo apt install -y xlnx-firmware fpga-manager-util
+# Install FPGA/Kria utilities
+sudo apt install -y xlnx-firmware
+
+# Note: fpga-manager-util and fpgautil are NOT in Ubuntu repos
+# Bitstream loading uses xmutil or dfx-mgr (see deployment methods below)
 ```
 
 ### FPGA Manager Check
@@ -101,26 +123,44 @@ cat /sys/class/fpga_manager/fpga0/state
 
 # Check loaded firmware
 sudo xmutil listapps
+
+# Note: Expected to see one console UART port, not four
+# Use USB-UART adapter connected to UART pins if serial console needed
 ```
 
 ## Bitstream Deployment
 
-### Method 1: Direct Loading (Quick Test)
+### Method 1: xmutil with dfx-mgr (Recommended for Ubuntu 24.04)
+
+The modern way using AMD's dynamic function exchange manager:
 
 ```bash
-# On development machine, copy bitstream
+# On development machine, copy bitstream and hardware description
 scp vivado/build/refit_esn.runs/impl_1/esn_system_wrapper.bit ubuntu@kr260:~/
+scp vivado/build/refit_esn.gen/sources_1/bd/esn_system/hw_handoff/esn_system.hwh ubuntu@kr260:~/
 
 # On KR260
 ssh ubuntu@kr260
-sudo fpgautil -b esn_system_wrapper.bit
 
-# Verify
-cat /sys/class/fpga_manager/fpga0/state  # Should be "operating"
-dmesg | grep fpga  # Check for errors
+# Method 1a: Direct load (simple, non-persistent)
+# Note: This may require specific packaging - work with Ronnie on exact command
+sudo xmutil loadapp esn_system_wrapper.bit
+
+# Method 1b: Package as Kria app (persistent, see Method 2 below)
 ```
 
-### Method 2: Kria App (Persistent)
+### Method 2: Direct fpgautil (Legacy, may not be available)
+
+**Note**: `fpgautil` is NOT available in standard Ubuntu repositories. If needed:
+
+```bash
+# fpgautil would be used like this (if available):
+# sudo fpgautil -b esn_system_wrapper.bit
+
+# If fpgautil is not available, use xmutil or dfx-mgr instead
+```
+
+### Method 3: Kria App Packaging (Persistent Installation)
 
 Package as a Kria accelerated application for persistent installation:
 

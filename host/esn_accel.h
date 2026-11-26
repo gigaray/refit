@@ -15,20 +15,21 @@ extern "C" {
 // Hardware interface definitions
 // ============================================================================
 
-// Accelerator register offsets (to be determined from Vivado address editor)
-#define ESN_REG_CONTROL     0x00
-#define ESN_REG_STATUS      0x04
-#define ESN_REG_INPUT_ADDR  0x08
-#define ESN_REG_OUTPUT_ADDR 0x0C
-#define ESN_REG_CLASS       0x10
+// Accelerator register offsets (from HLS-generated xesn_accelerator_hw.h)
+// s_axilite control bundle with ap_ctrl_hs protocol
+#define ESN_REG_AP_CTRL           0x00  // Control register (bit 0: start, bit 1: done, bit 2: idle, bit 3: ready)
+#define ESN_REG_GIE               0x04  // Global interrupt enable
+#define ESN_REG_IER               0x08  // Interrupt enable register
+#define ESN_REG_ISR               0x0C  // Interrupt status register
+#define ESN_REG_INPUT_WINDOW      0x10  // input_window base address (64-bit, so 0x10-0x17)
+#define ESN_REG_LOGITS            0x1C  // logits base address (64-bit, so 0x1C-0x23)
+#define ESN_REG_PREDICTED_CLASS   0x28  // predicted_class output (read after done)
 
-// Control bits
-#define CTRL_START  0x01
-#define CTRL_RESET  0x02
-
-// Status bits
-#define STATUS_DONE 0x01
-#define STATUS_IDLE 0x02
+// Control bits for AP_CTRL register
+#define AP_CTRL_START  0x01
+#define AP_CTRL_DONE   0x02
+#define AP_CTRL_IDLE   0x04
+#define AP_CTRL_READY  0x08
 
 // Memory sizes
 #define INPUT_SIZE  (128 * 6)   // T × N_IN
