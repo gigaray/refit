@@ -104,6 +104,8 @@ puts "Connecting components..."
 
 # Clock connections - all to PL clock 0 (100 MHz)
 connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] \
+               [get_bd_pins zynq_ultra_ps_e_0/maxihpm0_fpd_aclk] \
+               [get_bd_pins zynq_ultra_ps_e_0/saxihp0_fpd_aclk] \
                [get_bd_pins axi_interconnect_gp/ACLK] \
                [get_bd_pins axi_interconnect_gp/S00_ACLK] \
                [get_bd_pins axi_interconnect_gp/M00_ACLK] \
