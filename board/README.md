@@ -18,12 +18,22 @@ Generated files (`.bit`, `.bit.bin`, `.dtbo`) are not committed.
 
 ## 1. Bitstream
 
-You need `refit_esn.bit` from the Vivado build (`hls/top/` then `vivado/`, Vitis and Vivado 2026.1).
-**Status:** PR #9 (the accelerator's control interface) is merged, but `main` can't build a working
-bitstream yet: it still needs the fixes in the PR's
-[review](https://github.com/gigaray/refit/pull/9) and
-[follow-up comment](https://github.com/gigaray/refit/pull/9#issuecomment-7184029436) (testbenches and host
-code for the new interface, real weights and IP export in `run_hls.tcl`, the 100 MHz clock source).
+Built on the PC with Vitis and Vivado 2026.1, in a shell where `settings64.bat` (or `.sh`) has been run.
+The scripts work from any folder; all output goes to `build/`.
+
+```sh
+cd hls/top
+vitis-run --mode hls --tcl run_hls.tcl              # csim + csynth + IP export, ~2 min; RNN weights by default
+cd ../../vivado
+vivado -mode batch -source create_block_design.tcl  # block design: PS + accelerator, 100 MHz
+vivado -mode batch -source build_bitstream.tcl      # synthesis, implementation, bitstream (~10 min)
+```
+
+- For other weights, set `REFIT_MODEL_DIR` (e.g. `<repo>/artifacts/esn`) before `run_hls.tcl`, and use the
+  matching `artifacts/<model>/golden/fixed/` in step 4.
+- Bitstream: `build/vivado/refit_esn.runs/impl_1/esn_system_wrapper.bit`; copy it as `refit_esn.bit` for
+  step 2. Reports: `build/vivado/reports/`. XSA (only needed to regenerate the overlay):
+  `build/vivado/refit_esn.xsa`.
 
 ## 2. Package as a Kria app
 
@@ -108,6 +118,6 @@ A reboot also clears the loaded app and the module, but not the folder in `/lib/
 | Symptom | Cause / fix |
 |---|---|
 | Register reads or DMA wrong after loading | `config-afi` missing from the overlay |
-| XSA says 96.97 MHz | PS PLL rounding in the block design; the overlay sets 100 MHz, and the PR #9 fixes switch the clock source to IOPLL |
+| An older XSA says 96.97 MHz | PS PLL rounding before the block design took the PL clock from IOPLL; the overlay sets 100 MHz either way |
 | A test aborts with "outside the accelerator's DDR window" | DMA buffer above 2 GB; reload the u-dma-buf module |
 | Polling never sees done | Done (bit 1) clears when read; test the value from the same read |

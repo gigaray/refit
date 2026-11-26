@@ -25,8 +25,7 @@ As of 2026-11-26. The project ends Dec 11; every number is labeled with where it
 | Energy per window (whole SOM, 5 V input) | 954 µJ on the FPGA vs. 27.6 mJ with NumPy on the Arm | KR260 power monitor (INA260) |
 
 The FPGA and board rows use the RNN weights through the same datapath; a leaky test ESN gives the same
-latency and also matches bit for bit. They come from a build of PR #9 plus the fixes from its review; PR #9
-is merged, but those fixes are not in `main` yet. The C++ Arm baseline (RC-ARM) and the final ESN on the board are still to come.
+latency and also matches bit for bit. They were measured on a build of the hardware sources now on `main`. The C++ Arm baseline (RC-ARM) and the final ESN on the board are still to come.
 
 ## How it works
 
