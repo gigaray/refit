@@ -9,12 +9,15 @@ default, open for discussion. **TBD** = must be decided before HLS work depends 
 
 | Section | Status |
 |---|---|
-| 1 Data and preprocessing | AGREED, except input channels (changed 2026-11-16), validation subjects and normalization placement (PROPOSED) |
+| 1 Data and preprocessing | AGREED; input channels (changed 2026-11-16), validation subjects and normalization placement APPROVED 2026-11-26 |
 | 2 Dimensions and equations | AGREED; ESN leak rate APPROVED 2026-11-26 (leaky, a = 2^-k), per Abhijit based on agreement amongst the team members |
-| 3 Readout | PROPOSED |
-| 4 Weight layout and export | PROPOSED |
-| 5 Fixed point and tanh | PROPOSED (2026-11-21, from the quantization simulation) |
-| 6 Error tolerance | PROPOSED (thresholds set 2026-11-21) |
+| 3 Readout | APPROVED 2026-11-26 |
+| 4 Weight layout and export | APPROVED 2026-11-26 |
+| 5 Fixed point and tanh | APPROVED 2026-11-26 (drafted 2026-11-21 from the quantization simulation) |
+| 6 Error tolerance | APPROVED 2026-11-26 (thresholds set 2026-11-21) |
+
+All sections on `main` as of 2026-11-26 count as approved by all three team members (team rule of
+2026-11-26); later changes still need a PR that all three approve.
 
 ---
 
@@ -23,7 +26,7 @@ default, open for discussion. **TBD** = must be decided before HLS work depends 
 **Dataset (AGREED):** UCI-HAR, from the raw inertial windows in `Inertial Signals/` (not the 561-feature
 vectors). Download it with `python scripts/get_data.py`; it's never committed.
 
-**Input channels, in this order (PROPOSED, changed 2026-11-16):**
+**Input channels, in this order (APPROVED 2026-11-26, changed 2026-11-16):**
 
 | index | 0 | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|---|
@@ -60,8 +63,8 @@ comparison stays matched. Reproduce with `python python/channel_check.py` and
 | split | subjects | windows | status |
 |---|---|---|---|
 | test | 2, 4, 9, 10, 12, 13, 18, 20, 24 (the official test set) | 2,947 | AGREED |
-| validation | 3, 5, 6, 15 | 1,296 | PROPOSED |
-| fit (train) | the other 17 official training subjects | 6,056 | PROPOSED |
+| validation | 3, 5, 6, 15 | 1,296 | APPROVED 2026-11-26 |
+| fit (train) | the other 17 official training subjects | 6,056 | APPROVED 2026-11-26 |
 
 The validation subjects were chosen with `sorted(np.random.default_rng(295).choice(train_subjects, 4, replace=False))`.
 They hold 186–243 windows per class. Both models use exactly these splits. Hyperparameters are tuned on
@@ -71,7 +74,7 @@ validation only; the test set is evaluated once per final model.
 `u = (raw - mean[c]) / std[c]`. Compute `mean` and `std` over all time steps of the **fit** windows
 only, so validation and test stay unseen. Use float64 for the calculation and store as float32 in
 `artifacts/norm.json`.
-**PROPOSED:** the Arm host normalizes in float before sending data to the FPGA, so the accelerator
+**APPROVED 2026-11-26:** the Arm host normalizes in float before sending data to the FPGA, so the accelerator
 receives inputs that are already normalized and converted to fixed point.
 
 **Initial state (AGREED):** `x[0] = 0` (all zeros), reset at the start of every window. With a leaky
@@ -98,7 +101,8 @@ Steps are numbered t = 1..T, and `u[t]` is the normalized input vector at step t
   - Current models, both reported: a = 1/32 (k = 5) and a = 1/64 (k = 6). On validation, every
     a ≤ 1/32 beats a = 1 by about 0.2 in accuracy (0.64 → 0.84 to 0.86). Evidence: `rc/esn/OnRequest-esn-design-questions.md`,
     Tables 12–15.
-  - The original non-leaky choice was overridden on this evidence (Ronnie's suggestion, agreed by the team).
+  - The original non-leaky choice was overridden on this evidence (leak proposed by Abhijit; a = 2^-k, so the
+    blend is a shift, suggested by Ronnie; agreed by the team).
 - **Vanilla RNN:** `h[t] = tanh(W_rec · h[t-1] + W_x · u[t] + b)`. All weights are trained.
   (PyTorch's `nn.RNN` has two biases, `b_ih + b_hh`; they are added together into one `b` on export.)
   Non-leaky.
@@ -123,7 +127,7 @@ x + a·(y − x). In fixed point, each unit needs 1 subtract, 1 shift by the con
 | total parameters | 4,934 | 4,934 |
 | constants beyond the arrays | leak rate a (shift k) | none |
 
-## 3. Readout (PROPOSED)
+## 3. Readout (APPROVED 2026-11-26)
 
 `z = W_out · x[T] + b_out`, then `class = argmax(z)`. If two scores tie, the lower index wins.
 This uses the **final state only** and has no softmax at inference.
@@ -134,7 +138,7 @@ This uses the **final state only** and has no softmax at inference.
 - The alternative, mean-pooling the states over t, can be tested on validation in Python. Switching to
   it means changing this section, because it changes the hardware.
 
-## 4. Weight layout and export (PROPOSED)
+## 4. Weight layout and export (APPROVED 2026-11-26)
 
 Shapes, row-major, matrix × column-vector convention:
 
@@ -157,7 +161,7 @@ Export to `artifacts/<model>/`:
   order (input, recurrent, state bias, readout, readout bias), each row-major. 4,934 floats
   (19,736 bytes) for N_h = 64, N_in = 6, N_out = 6. Read at run time by `arm/esn_arm.cpp`
   `load_weights_binary`.
-- `golden/`: N test windows (PROPOSED N = 64, the first 64 test windows in file order). Contents:
+- `golden/`: N test windows (N = 64, the first 64 test windows in file order). Contents:
   normalized inputs `[N][T][N_in]`, final states `[N][N_h]`, logits `[N][N_out]`, predicted classes
   `[N]`, plus the state after step 1 (`[N][N_h]`) for testing the single-step kernel. Each array is a
   little-endian float32 `.bin` file (int32 for classes), described in `manifest.json`.
@@ -182,7 +186,7 @@ Export to `artifacts/<model>/`:
     manifest.
   - The golden state after step 1 includes the blend: x[1] = a · y[1], since x[0] = 0.
 
-## 5. Fixed point and tanh (PROPOSED 2026-11-21, from plan tasks 2.1 and 2.2)
+## 5. Fixed point and tanh (APPROVED 2026-11-26; from plan tasks 2.1 and 2.2)
 
 Evidence: `results/numerics/tanh_study.md` (tanh) and `results/numerics/quant_rnn.md` (full-window
 quantization simulation of the trained RNN). Formats were chosen on validation. The reference model is
@@ -205,21 +209,23 @@ rounding or saturation logic.
 | logits z | `ap_fixed<32,10>` (`logit_t`) | 14.6 | the accumulator wraps, so partial sums may exceed ±512 harmlessly; only \|z\| itself must fit (`python/fixedpoint.py` counts logit overflow) |
 
 **Leak blend (leaky ESN, APPROVED 2026-11-26):** `x += AP_RND((y - x) >> k)` on `state_t`
-(`python/fixedpoint.py` `Config.blend_q`). Apart from the `tanh_lut` output, this is the only rounding in
-the datapath.
+(`python/fixedpoint.py` `Config.blend_q`). Besides the `tanh_lut` output, this is the only rounding in
+the state update.
 - Steps smaller than about 2^(k−15) round to zero (about 0.001 at k = 5, 0.002 at k = 6).
 - Simulated on validation with these types (`rc/esn/esn.py fxval`):
   - a = 1/32: 1 of 1,296 windows changes class.
   - a = 1/64: 0 of 1,296 windows change class.
   - Both: max state error 5.6e-4, no overflow or saturation.
-- Test: pending.
+- Test (`python python/fixedpoint.py --model esn/a1-32` / `esn/a1-64`, 2,947 windows): a = 1/32: 1 window
+  changes class (99.97%); a = 1/64: 2 windows (99.93%). Accuracy unchanged (0.8154, 0.7910), no overflow.
+  C/RTL co-simulation and the KR260 are bit-exact with this model on the golden set.
 
 Simulated result for the RNN with these types: same class as float on 100% of validation and test
 windows, accuracy drop 0.00 pp. Narrowing one quantity at a time still passes section 6 on validation
 down to 8 bits; on test, 8-bit weights (98.0%) or inputs (98.6%) fail it. 16 bits keeps that margin for
-the ESN. When ESN
-weights exist, `python python/fixedpoint.py --model esn` repeats the check and sizes integer bits from
-the ESN's ranges. This table is updated if any range exceeds its type.
+the ESN. ESN ranges (largest over a = 1/32 and 1/64) all fit these types: max |W_in| 1.50, |W_res| 0.24, |b_res| 0.10,
+|W_out| 2.17 (inside `ap_fixed<20,6>`, not inside the old ±2), |b_out| 0.92. This table is updated if a
+future model's range exceeds its type.
 
 **tanh: option (a), `tanh_lut()` in `hls/common/refit_common.h`.** No floating point:
 
@@ -241,15 +247,16 @@ Rejected options:
 The Python reference models stay float. HLS C simulation must match `python/fixedpoint.py` exactly
 (section 6).
 
-## 6. Error tolerance (PROPOSED 2026-11-21)
+## 6. Error tolerance (APPROVED 2026-11-26)
 
 Three checks, each reported separately:
 
 - **Functional agreement with the float reference:** same predicted class on ≥ 99% of test windows,
-  and the accuracy drop across the full test set ≤ 1 percentage point. (RNN, simulated: 100%, 0.00 pp.)
+  and the accuracy drop across the full test set ≤ 1 percentage point. (Simulated: RNN 100%, 0.00 pp; ESN
+  a = 1/32 99.97%, 0.00 pp; ESN a = 1/64 99.93%, 0.00 pp.)
 - **Numerical agreement with the float reference, on the golden set** (the first 64 test windows,
   section 4): max |x_hw[T] − x_ref[T]| ≤ 1e-2 and max |z_hw − z_ref| ≤ 2e-2. (RNN, simulated:
-  1.4e-3 and 2.9e-3, about 7x margin; re-checked when the ESN exists. With a leaky ESN, errors from
+  1.4e-3 and 2.9e-3, about 7x margin; ESN a = 1/32: 4.3e-4 and 1.8e-3; a = 1/64: 5.3e-4 and 3.5e-4. With a leaky ESN, errors from
   early steps are not forgotten within the window (‖∂x[T]/∂x[t]‖ ≈ 1 at a = 1/64), so the ESN
   check matters more than the RNN's margin suggests.) These thresholds apply to the
   golden set only. The maximum over a whole split is set by a few sensitive windows (0.08 on one
@@ -276,3 +283,7 @@ Three checks, each reported separately:
   with a = 2^-k. The models reported are a = 1/32 and a = 1/64. Also: section 2 cost row "additional for
   leaky" and leak constant; section 1 reset note; section 4 where the leak is exported; section 5 blend
   rounding; section 6 note. RNN unchanged.
+- 2026-11-26: status of sections 1 and 3–6 → APPROVED (team rule: what is on `main` is approved by all
+  three). Section 2 credits the leak to Abhijit and a = 2^-k to Ronnie. Section 5: the blend is the only
+  rounding in the state update besides `tanh_lut`; ESN test result and ESN ranges filled in. Section 6:
+  ESN results added. No rule changed.
