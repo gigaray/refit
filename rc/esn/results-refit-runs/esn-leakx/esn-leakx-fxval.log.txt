@@ -1,0 +1,6 @@
+leak 0.015625 (shift 6)  rho 1.1  sigma_in 1.5  lambda 1e+02  readout scale k=0
+VAL float64 acc 0.8588  fixed acc 0.8588  drop +0.00 pp  agreement 1.0000 (0 windows)
+macro-F1 float64 0.8516  fixed 0.8516  max|dx[T]| 5.56e-04  mean|dx[T]| 8.95e-05  max|dz| 4.01e-04
+fixed per-class F1: WALKING 0.83  WALKING_ 0.86  WALKING_ 0.75  SITTING 0.83  STANDING 0.84  LAYING 1.00
+overflows {'acc_overflow': 0, 'state_overflow': 0, 'logit_overflow': 0}  inputs clipped 0  weights clipped 0  (12 s)
+-> C:\Users\arao\source\refit-runs\esn-leakx\results\esn\fxval.json

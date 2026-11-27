@@ -4,13 +4,13 @@ Every implementation follows this file: ESN and RNN in Python (x86), RC-ARM in C
 Vitis HLS. If code and spec disagree, fix one of them in the same PR. Changes need a PR that all three
 team members approve.
 
-**Status key:** **AGREED** = from the proposal (rev 03d) or context doc (v3b, technically the same as the v3a in this repo). **PROPOSED** = a draft
+**Status key:** **APPROVED** = a change agreed by the team after the proposal (recorded with who confirmed it). **AGREED** = from the proposal (rev 03d) or context doc (v3b, technically the same as the v3a in this repo). **PROPOSED** = a draft
 default, open for discussion. **TBD** = must be decided before HLS work depends on it.
 
 | Section | Status |
 |---|---|
 | 1 Data and preprocessing | AGREED, except input channels (changed 2026-11-16), validation subjects and normalization placement (PROPOSED) |
-| 2 Dimensions and equations | AGREED |
+| 2 Dimensions and equations | AGREED; ESN leak rate APPROVED 2026-11-26 (leaky, a = 2^-k), per Abhijit based on agreement amongst the team members |
 | 3 Readout | PROPOSED |
 | 4 Weight layout and export | PROPOSED |
 | 5 Fixed point and tanh | PROPOSED (2026-11-21, from the quantization simulation) |
@@ -74,9 +74,10 @@ only, so validation and test stay unseen. Use float64 for the calculation and st
 **PROPOSED:** the Arm host normalizes in float before sending data to the FPGA, so the accelerator
 receives inputs that are already normalized and converted to fixed point.
 
-**Initial state (AGREED):** `x[0] = 0` (all zeros), reset at the start of every window.
+**Initial state (AGREED):** `x[0] = 0` (all zeros), reset at the start of every window. With a leaky
+ESN (a < 1) the state still carries x[0] at the end of the window, so the reset is required, not optional.
 
-## 2. Dimensions and update equations (AGREED)
+## 2. Dimensions and update equations (AGREED; ESN leak rate APPROVED 2026-11-26)
 
 | symbol | meaning | value |
 |---|---|---|
@@ -87,12 +88,22 @@ receives inputs that are already normalized and converted to fixed point.
 
 Steps are numbered t = 1..T, and `u[t]` is the normalized input vector at step t.
 
-- **ESN:** `x[t] = tanh(W_res · x[t-1] + W_in · u[t] + b_res)`. W_in, W_res and b_res are fixed at
-  initialization; only the readout is trained. Non-leaky (leak rate 1).
+- **ESN (leaky, APPROVED 2026-11-26, per Abhijit based on agreement amongst the team members):** `y[t] = tanh(W_res · x[t-1] + W_in · u[t] + b_res)`, then
+  `x[t] = (1 - a) · x[t-1] + a · y[t]`. W_in, W_res and b_res are fixed at initialization; only the
+  readout is trained.
+  - The leak rate is a power of two, a = 2^-k (k = 0..14), so in fixed point the blend is a shift:
+    `x[t] = x[t-1] + ((y[t] - x[t-1]) >> k)` (rounding in section 5). k is a per-model constant,
+    chosen on validation and exported (section 4).
+  - a = 1 (k = 0) is the non-leaky ESN of the original spec: `x[t] = y[t]`.
+  - Current models, both reported: a = 1/32 (k = 5) and a = 1/64 (k = 6). On validation, every
+    a ≤ 1/32 beats a = 1 by about 0.2 in accuracy (0.64 → 0.84 to 0.86). Evidence: `rc/esn/OnRequest-esn-design-questions.md`,
+    Tables 12–15.
+  - The original non-leaky choice was overridden on this evidence (Ronnie's suggestion, agreed by the team).
 - **Vanilla RNN:** `h[t] = tanh(W_rec · h[t-1] + W_x · u[t] + b)`. All weights are trained.
   (PyTorch's `nn.RNN` has two biases, `b_ih + b_hh`; they are added together into one `b` on export.)
+  Non-leaky.
 
-Cost at N_h = 64, readout on the final state only:
+Cost at N_h = 64, dense W_res / W_rec, readout on the final state only:
 
 | | per step | per window |
 |---|---|---|
@@ -101,11 +112,16 @@ Cost at N_h = 64, readout on the final state only:
 | total recurrent-path MACs | 4,480 | 573,440 |
 | readout MACs (N_out·N_h, once) | | 384 |
 | tanh evaluations | 64 | 8,192 |
+| additional for leaky (ESN, a < 1): blend per unit | 64 | 8,192 |
+
+The additional operations for the leaky ESN are 1.4%. In float, each unit needs 1 subtract and 1 multiply-add,
+x + a·(y − x). In fixed point, each unit needs 1 subtract, 1 shift by the constant k and 1 add, with no multiplier.
 
 | | ESN | RNN |
 |---|---|---|
 | trainable parameters | 390 (readout) | 4,934 |
 | total parameters | 4,934 | 4,934 |
+| constants beyond the arrays | leak rate a (shift k) | none |
 
 ## 3. Readout (PROPOSED)
 
@@ -157,6 +173,14 @@ Export to `artifacts/<model>/`:
   `golden/fixed/manifest.json`). These are the bit-exact targets of section 6.
 - Normalization: no per-model copy. Both models use the shared `artifacts/norm.json` from section 1
   (per-channel `mean` and `std`); each `manifest.json` records its path and SHA-256.
+- Leak rate (leaky ESN, section 2, APPROVED 2026-11-26), as `python/export.py` writes it:
+  - `weights.npz`: a 0-d array `leak`, present only when a ≠ 1 (absent means 1).
+  - `weights.h`: `REFIT_LEAK`.
+  - `weights_fixed.h`: `REFIT_LEAK_SHIFT` (k; 0 = non-leaky).
+  - Both golden `manifest.json` files: `leak` and `leak_shift`.
+  - `weights.bin` holds only the five arrays, so the Arm loader must take a from `weights.h` or a
+    manifest.
+  - The golden state after step 1 includes the blend: x[1] = a · y[1], since x[0] = 0.
 
 ## 5. Fixed point and tanh (PROPOSED 2026-11-21, from plan tasks 2.1 and 2.2)
 
@@ -177,8 +201,18 @@ rounding or saturation logic.
 | b_res / b | `ap_fixed<16,2>` (`bias_t`) | 0.605 | same |
 | W_out, b_out | `ap_fixed<20,6>` (`readout_weight_t`, `readout_bias_t`) | 1.045, 0.775 | same. Range ±32 for ESN ridge readouts (dry runs, plan 2.4/2.5: up to 6.8 / 23, and 14.8 with a small leak). Same 14 fraction bits as `weight_t`, so a readout inside ±2 is bit-identical to `ap_fixed<16,2>`. 20 × 16 bits is one DSP48E2 multiply |
 | accumulator | `ap_fixed<32,10>` (`accum_t`), `AP_TRN`, `AP_WRAP` | partial sums ≤ 19.0, pre-activations ≤ 15.1 | products are exact; each `+=` truncates to 22 fraction bits. The result does not depend on summation order, so any unrolling or adder tree is bit-exact |
-| state x, tanh output | `ap_fixed<16,2>` (`state_t`) | (−1, 1) | produced only by `tanh_lut` |
+| state x, tanh output | `ap_fixed<16,2>` (`state_t`) | (−1, 1) | produced by `tanh_lut` (a = 1) or by the leak blend (a < 1), which stays in (−1, 1) |
 | logits z | `ap_fixed<32,10>` (`logit_t`) | 14.6 | the accumulator wraps, so partial sums may exceed ±512 harmlessly; only \|z\| itself must fit (`python/fixedpoint.py` counts logit overflow) |
+
+**Leak blend (leaky ESN, APPROVED 2026-11-26):** `x += AP_RND((y - x) >> k)` on `state_t`
+(`python/fixedpoint.py` `Config.blend_q`). Apart from the `tanh_lut` output, this is the only rounding in
+the datapath.
+- Steps smaller than about 2^(k−15) round to zero (about 0.001 at k = 5, 0.002 at k = 6).
+- Simulated on validation with these types (`rc/esn/esn.py fxval`):
+  - a = 1/32: 1 of 1,296 windows changes class.
+  - a = 1/64: 0 of 1,296 windows change class.
+  - Both: max state error 5.6e-4, no overflow or saturation.
+- Test: pending.
 
 Simulated result for the RNN with these types: same class as float on 100% of validation and test
 windows, accuracy drop 0.00 pp. Narrowing one quantity at a time still passes section 6 on validation
@@ -215,7 +249,9 @@ Three checks, each reported separately:
   and the accuracy drop across the full test set ≤ 1 percentage point. (RNN, simulated: 100%, 0.00 pp.)
 - **Numerical agreement with the float reference, on the golden set** (the first 64 test windows,
   section 4): max |x_hw[T] − x_ref[T]| ≤ 1e-2 and max |z_hw − z_ref| ≤ 2e-2. (RNN, simulated:
-  1.4e-3 and 2.9e-3, about 7x margin; re-checked when the ESN exists.) These thresholds apply to the
+  1.4e-3 and 2.9e-3, about 7x margin; re-checked when the ESN exists. With a leaky ESN, errors from
+  early steps are not forgotten within the window (‖∂x[T]/∂x[t]‖ ≈ 1 at a = 1/64), so the ESN
+  check matters more than the RNN's margin suggests.) These thresholds apply to the
   golden set only. The maximum over a whole split is set by a few sensitive windows (0.08 on one
   validation window even with exact tanh), so whole-split results are reported as mean |dx| to show
   trends.
@@ -236,3 +272,7 @@ Three checks, each reported separately:
 - 2026-11-22: section 4 adds `weights_fixed.h` and `golden/fixed/` (plan task 3.6).
 - 2026-11-25: section 5 readout weights and bias get their own type, `ap_fixed<20,6>` (was `<16,2>`, ±2),
   for ESN ridge readouts (plan task 2.5). RNN golden vectors unchanged byte for byte.
+- 2026-11-26 (APPROVED, per Abhijit based on agreement amongst the team members): section 2 ESN becomes leaky, x = (1 − a) x + a tanh(…)
+  with a = 2^-k. The models reported are a = 1/32 and a = 1/64. Also: section 2 cost row "additional for
+  leaky" and leak constant; section 1 reset note; section 4 where the leak is exported; section 5 blend
+  rounding; section 6 note. RNN unchanged.

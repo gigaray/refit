@@ -1,0 +1,152 @@
+{
+  "model": "esn",
+  "channels": [
+    "total_acc_x",
+    "total_acc_y",
+    "total_acc_z",
+    "body_gyro_x",
+    "body_gyro_y",
+    "body_gyro_z"
+  ],
+  "architecture": "ESN dense 64x64 tanh reservoir, non-leaky, 6 inputs; ridge readout 64->6 on x[T]",
+  "selected": {
+    "seed": 0,
+    "rho": 1.0,
+    "sigma_in": 1.0,
+    "sigma_b": 0.1,
+    "lambda": 100.0
+  },
+  "selected_row": {
+    "rho": 1.0,
+    "sigma_in": 1.0,
+    "sigma_b": 0.1,
+    "lambda": 100.0,
+    "val_accuracy": 0.6365740740740741,
+    "val_macro_f1": 0.608492456058176,
+    "max_abs_W_out": 0.18861064314842224,
+    "max_abs_b_out": 0.2608104944229126,
+    "W_out_fro": 1.064995288848877,
+    "cond": 547.7460668199609,
+    "rho_achieved": 0.9999999900262975,
+    "W_res_norm2": 1.9904954313960135,
+    "max_abs_xT_fit": 1.0,
+    "state_time_s": 0.497
+  },
+  "selection": "max val accuracy, then val macro-F1, then larger lambda, smaller rho, smaller sigma_in",
+  "ridge": "min ||X W + b - Y||^2 + lambda ||W||^2 on one-hot Y, intercept unpenalized, float64 solve",
+  "grid": {
+    "rho": [
+      0.5,
+      0.7,
+      0.9,
+      1.0,
+      1.1
+    ],
+    "sigma_in": [
+      0.1,
+      0.3,
+      0.5,
+      1.0
+    ],
+    "sigma_b": 0.1,
+    "lambda": [
+      1e-06,
+      1e-05,
+      0.0001,
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0
+    ]
+  },
+  "selected_on_grid_edge": [
+    "lambda",
+    "sigma_in"
+  ],
+  "val": {
+    "n": 1296,
+    "accuracy": 0.6365740740740741,
+    "macro_f1": 0.608492456058176,
+    "per_class_f1": [
+      0.41870824053452116,
+      0.38857142857142857,
+      0.3609467455621302,
+      0.7886710239651417,
+      0.7103174603174603,
+      0.983739837398374
+    ],
+    "confusion": [
+      [
+        94,
+        36,
+        56,
+        7,
+        32,
+        0
+      ],
+      [
+        79,
+        68,
+        34,
+        2,
+        21,
+        1
+      ],
+      [
+        45,
+        38,
+        61,
+        20,
+        16,
+        6
+      ],
+      [
+        1,
+        0,
+        0,
+        181,
+        28,
+        0
+      ],
+      [
+        5,
+        3,
+        1,
+        39,
+        179,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        1,
+        242
+      ]
+    ]
+  },
+  "grid_time_s": 13.51608430000124,
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "python": "3.15.2",
+    "numpy": "2.5.5",
+    "blas": [
+      {
+        "internal_api": "openblas",
+        "version": "0.3.34.237.2",
+        "num_threads": 18
+      },
+      {
+        "internal_api": "openblas",
+        "version": "0.3.31.dev",
+        "num_threads": 18
+      }
+    ],
+    "blas_threads_limit": null,
+    "device": "cpu"
+  }
+}

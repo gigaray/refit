@@ -1,0 +1,88 @@
+{
+  "model": "esn",
+  "spec": "spec/model_spec.md section 4",
+  "n_windows": 64,
+  "windows": "test split, first 64 windows in file order (indices 0..63)",
+  "byte_order": "little",
+  "array_order": "row-major (C order)",
+  "inputs": "normalized with norm.json: u = (raw - mean[c]) / std[c]",
+  "reference": "python/metrics.py forward_window (leak rate below); float32 weights promoted to float64, results rounded to float32; classes = argmax of float64 logits (lower index wins ties)",
+  "initial_state": "zeros",
+  "leak": 0.015625,
+  "leak_shift": 6,
+  "files": {
+    "inputs": {
+      "file": "inputs.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        128,
+        6
+      ],
+      "layout": "[N][T][N_in]",
+      "sha256": "539252123b5dfca3607a1e2a56305cb66e0ef47d74f38db36d69050ad8eeae38"
+    },
+    "state_step1": {
+      "file": "state_step1.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        64
+      ],
+      "layout": "[N][N_h]",
+      "sha256": "a2f3e386880385100e49ae263e58dc338cb8db232658f629fde1edb1191b390c"
+    },
+    "final_state": {
+      "file": "final_state.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        64
+      ],
+      "layout": "[N][N_h]",
+      "sha256": "73c108781b9aee3a2ebbb98a322010fe92097705ffb341827a39046cea29cdaf"
+    },
+    "logits": {
+      "file": "logits.bin",
+      "dtype": "float32",
+      "shape": [
+        64,
+        6
+      ],
+      "layout": "[N][N_out]",
+      "sha256": "386de16937ed646e0c70e4b1e56a9e94005e08b696a30a03f1431851e0a1d722"
+    },
+    "classes": {
+      "file": "classes.bin",
+      "dtype": "int32",
+      "shape": [
+        64
+      ],
+      "layout": "[N]",
+      "sha256": "61ce496d54a67eec968ff52939e331167fdf45d296381418e8c1ef8bd7e7915e"
+    }
+  },
+  "weights": {
+    "weights.npz": {
+      "file": "../weights.npz",
+      "sha256": "85a34d8137a248ce2fa4214184cc27c4530e0cda599eeb06ea123d94fae9529a"
+    },
+    "weights.h": {
+      "file": "../weights.h",
+      "sha256": "b51549720156866a1d124833d83dc8fe8bd884c3a841d9a32c628cc9036a3b42"
+    },
+    "weights.bin": {
+      "file": "../weights.bin",
+      "sha256": "e23f6f799b77ad93145b1ea269480737a3fe09c3bd4532ae533819901cd7baef"
+    },
+    "weights_fixed.h": {
+      "file": "../weights_fixed.h",
+      "sha256": "a2d82aaa2d3e7ccf5a02a3eff720292e4bce149149f0081fa42181b9048907ee"
+    }
+  },
+  "norm": {
+    "file": "../../../norm.json",
+    "sha256": "4c132fc4b7df5f493a50d6c8aa09e1277f219113703b47438158937e23fb8215"
+  },
+  "source_commit": "8397beecc17e0dc90e5aa4bda5076f6836c9f0dd"
+}

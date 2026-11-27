@@ -7,10 +7,11 @@
 W_in, W_res and b_res are a fixed random reservoir; only W_out and b_out are trained, by ridge
 regression on one-hot targets. Design decisions: rc/esn/OnRequest-esn-design-questions.md.
 
-    python rc/esn/esn.py tune  --out DIR [--experiment A|leak|mean|wide]
+    python rc/esn/esn.py tune  --out DIR [--experiment A|leak|leakx|mean|wide]
         grid on validation only -> DIR/results/esn/{grid.csv, tune.json, figures/},
-        chosen reservoir in DIR/build/esn/reservoir.npz
+        chosen reservoir in DIR/build/esn/reservoir.npz (leakx also writes seed_spread.csv)
     python rc/esn/esn.py diag  --out DIR   # val-only diagnostics of DIR's selected model (never touches test)
+    python rc/esn/esn.py fxval --out DIR   # val-only fixed-point accuracy (fixedpoint.HW_CONFIG) of DIR's model
     python rc/esn/esn.py final --out DIR   # refit the readout on fit, evaluate the test split ONCE, parity
                                            #   check, export DIR/artifacts/esn/, timing, diagnostics
 
@@ -19,7 +20,11 @@ Experiments (Q8, one variable at a time vs run A; each re-tunes rho x sigma_in x
     leak  as A, for each leak a in {1, 1/2, 1/4, 1/8, 1/16, 1/32}
     mean  as A, with the mean-state readout
     wide  the spec model on a wider grid: rho up to 2.0, sigma_in up to 1.9, lambda up to 1e4
-`final` (export, golden vectors) supports only the spec model (leak 1, x[T] readout).
+    leakx (Q10, 2026-11-26) x[T] readout, leak a in {1 ... 1/128}, sigma_in up to 1.9, lambda up to 1e4;
+          then seed spread: each leak's best rho / sigma_in / lambda rerun with the next 9 seeds (val only).
+          The pick and the saved reservoir stay on --seed.
+`final` (export, golden vectors) supports the x[T] readout with leak a = 2^-k (export_model(leak=),
+metrics.forward_batch / forward_window(leak=)). The mean readout was cancelled (Q10a) and is refused.
 
 --out is required and must be outside the repo. `final` refuses to run a second time unless --force.
 
@@ -31,8 +36,8 @@ Ridge (Q2, Q5c): min ||X W + b - Y||^2 + lambda ||W||^2 (sum over windows, sklea
 convention), intercept not penalized (centred data), solved in float64, stored float32. Selection on
 val: accuracy, then macro-F1, then larger lambda, smaller rho, smaller sigma_in, larger leak a.
 
-Fixed point (Q4): if W_out or b_out saturates its 16-bit type, both are divided by the same 2^k
-(argmax is unchanged; the exported weights and golden logits are the scaled ones).
+Fixed point (Q4): if W_out or b_out saturates its type (ap_fixed<20,6>, +-32, since 53a62ad), both are
+divided by the same 2^k (argmax is unchanged; the exported weights and golden logits are the scaled ones).
 
 Parity (Q5b): NumPy float32 vs float64 forward on the exported weights. Fails on any test-set class
 change, or on max |dz| > 1e-4 over the golden windows; the whole-split max is reported only.
@@ -56,6 +61,7 @@ sys.path.insert(0, str(REPO_ROOT / "python"))
 
 import data  # noqa: E402
 import export  # noqa: E402
+import fixedpoint  # noqa: E402
 import metrics  # noqa: E402
 
 N_H = 64
@@ -68,14 +74,22 @@ LEAK_GRID = (1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125)          # powers of two (s
 RHO_WIDE = (0.9, 1.0, 1.1, 1.3, 1.5, 2.0)
 SIGMA_IN_WIDE = (0.5, 1.0, 1.5, 1.9)                          # < 2 so W_in fits ap_fixed<16,2>
 LAMBDA_WIDE = tuple(float(10.0 ** k) for k in range(-6, 5))   # 1e-6 ... 1e4
+LEAK_GRID_X = LEAK_GRID + (0.015625, 0.0078125)               # ... 1/64, 1/128 (shifts 6, 7)
+SIGMA_IN_X = (0.1, 0.3, 0.5, 1.0, 1.5, 1.9)                   # < 2 so W_in fits ap_fixed<16,2>
+N_SPREAD_SEEDS = 10                                           # seed spread: --seed and the next 9
+
+READOUTS = ("last", "mean")            # x[T], or the mean of x[1..T]
+READOUT_LEGACY = {"final": "last"}     # the name used in tune.json files before 2026-11-25
 
 EXPERIMENTS = {
-    "A": {"leak": (1.0,), "readout": "final", "rho": RHO_GRID, "sigma_in": SIGMA_IN_GRID, "lambda": LAMBDA_GRID},
-    "leak": {"leak": LEAK_GRID, "readout": "final", "rho": RHO_GRID, "sigma_in": SIGMA_IN_GRID,
+    "A": {"leak": (1.0,), "readout": "last", "rho": RHO_GRID, "sigma_in": SIGMA_IN_GRID, "lambda": LAMBDA_GRID},
+    "leak": {"leak": LEAK_GRID, "readout": "last", "rho": RHO_GRID, "sigma_in": SIGMA_IN_GRID,
              "lambda": LAMBDA_GRID},
     "mean": {"leak": (1.0,), "readout": "mean", "rho": RHO_GRID, "sigma_in": SIGMA_IN_GRID, "lambda": LAMBDA_GRID},
-    "wide": {"leak": (1.0,), "readout": "final", "rho": RHO_WIDE, "sigma_in": SIGMA_IN_WIDE,
+    "wide": {"leak": (1.0,), "readout": "last", "rho": RHO_WIDE, "sigma_in": SIGMA_IN_WIDE,
              "lambda": LAMBDA_WIDE},
+    "leakx": {"leak": LEAK_GRID_X, "readout": "last", "rho": RHO_GRID, "sigma_in": SIGMA_IN_X,
+              "lambda": LAMBDA_WIDE, "seed_spread": True},
 }
 
 PARITY_GOLDEN_LIMIT = 1e-4
@@ -151,11 +165,13 @@ def run_states(res: dict, U: np.ndarray, leak: float = 1.0, x0: np.ndarray | Non
 
 
 def features(res: dict, U: np.ndarray, leak: float, readout: str) -> np.ndarray:
-    """Readout input: x[T] or the mean state. The spec model goes through metrics.forward_batch."""
-    if leak == 1.0 and readout == "final":
+    """Readout input: x[T] ("last") or the mean state ("mean"). The spec model goes through metrics.forward_batch."""
+    if readout not in READOUTS:
+        raise ValueError(f"unknown readout {readout!r}; expected one of {READOUTS}")
+    if leak == 1.0 and readout == "last":
         return final_states(res, U)
     r = run_states(res, U, leak=leak)
-    return r["xT"] if readout == "final" else r["mean"]
+    return r["xT"] if readout == "last" else r["mean"]
 
 
 # ---------------------------------------------------------------- ridge readout
@@ -237,9 +253,15 @@ def _paths(out_root: Path) -> dict[str, Path]:
 
 
 def _load_selection(p: dict) -> tuple[dict, dict, dict]:
-    """tune.json, its selection (run A's file predates leak/readout: defaults 1.0 / final), reservoir."""
+    """tune.json, its selection (run A's file predates leak/readout: defaults 1.0 / last), reservoir.
+
+    tune.json files written before 2026-11-25 call the x[T] readout "final"; it is read as "last".
+    """
     summary = json.loads((p["results"] / "tune.json").read_text(encoding="utf-8"))
-    sel = {"leak": 1.0, "readout": "final", **summary["selected"]}
+    sel = {"leak": 1.0, "readout": "last", **summary["selected"]}
+    sel["readout"] = READOUT_LEGACY.get(sel["readout"], sel["readout"])
+    if sel["readout"] not in READOUTS:
+        raise SystemExit(f"{p['results'] / 'tune.json'}: unknown readout {sel['readout']!r}")
     with np.load(p["build"] / "reservoir.npz") as z:
         res = {k: z[k] for k in ("W_in", "W_res", "b_res")}
     return summary, sel, res
@@ -317,7 +339,7 @@ def tune(experiment: str, seed: int, out_root: Path, threads: int | None) -> dic
         "channels": list(data.CHANNELS),
         "architecture": f"ESN dense {N_H}x{N_H} tanh reservoir, leak {sel['leak']:g}, {data.N_IN} inputs; "
                         f"ridge readout {N_H}->{data.N_CLASSES} on "
-                        f"{'x[T]' if sel['readout'] == 'final' else 'mean_t x[t]'}",
+                        f"{'x[T]' if sel['readout'] == 'last' else 'mean_t x[t]'}",
         "selected": {"seed": seed, "rho": sel["rho"], "sigma_in": sel["sigma_in"], "sigma_b": SIGMA_B,
                      "lambda": sel["lambda"], "leak": sel["leak"], "readout": sel["readout"]},
         "selected_row": sel,
@@ -349,7 +371,49 @@ def tune(experiment: str, seed: int, out_root: Path, threads: int | None) -> dic
                                                                              val_m["per_class_f1"])))
     if edges:
         print(f"NOTE: selected value on the grid edge for {', '.join(edges)}")
+
+    if g.get("seed_spread"):
+        t0 = time.perf_counter()
+        spread, spread_rows = seed_spread(best_per_leak, g["leak"], seed, fit, val, experiment)
+        summary["seed_spread"] = {
+            "what": f"each leak's best rho / sigma_in / lambda on seed {seed}, rerun with seeds "
+                    f"{seed + 1}..{seed + N_SPREAD_SEEDS - 1} (val only); the pick stays on seed {seed}",
+            "per_leak": spread, "time_s": time.perf_counter() - t0}
+        _write_csv(p["results"] / "seed_spread.csv", spread_rows)
+        (p["results"] / "tune.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        print(f"seed spread ({N_SPREAD_SEEDS} seeds, val acc; seed {seed} is the grid's own value):")
+        for s in spread:
+            print(f"  leak {s['leak']:g}: seed {seed} {s['val_accuracy'][0]:.4f}  mean {s['acc_mean']:.4f} "
+                  f"+- {s['acc_std']:.4f}  min {s['acc_min']:.4f}  max {s['acc_max']:.4f}  "
+                  f"(F1 mean {s['f1_mean']:.4f} +- {s['f1_std']:.4f})")
+        print(f"seed spread {summary['seed_spread']['time_s']:.0f} s")
     return summary
+
+
+def seed_spread(best_per_leak: dict, leaks, seed: int, fit: data.Split, val: data.Split,
+                experiment: str) -> tuple[list[dict], list[dict]]:
+    """Val accuracy of each leak's best setting on N_SPREAD_SEEDS reservoir seeds (Q10e). Val only."""
+    per_leak, rows = [], []
+    for a in leaks:
+        r = best_per_leak[a][1]
+        runs = [(seed, r["val_accuracy"], r["val_macro_f1"])]
+        for s in range(seed + 1, seed + N_SPREAD_SEEDS):
+            res = make_reservoir(reservoir_base(s), r["rho"], r["sigma_in"])
+            W_out, b_out, _ = ridge_solve(ridge_prepare(features(res, fit.X, a, r["readout"]), fit.y), r["lambda"])
+            m = evaluate(val.y, features(res, val.X, a, r["readout"]) @ W_out.T + b_out)
+            runs.append((s, m["accuracy"], m["macro_f1"]))
+        for s, acc, f1 in runs:
+            rows.append({"experiment": experiment, "leak": a, "readout": r["readout"], "rho": r["rho"],
+                         "sigma_in": r["sigma_in"], "lambda": r["lambda"], "seed": s,
+                         "val_accuracy": acc, "val_macro_f1": f1})
+        acc = np.array([x[1] for x in runs])
+        f1 = np.array([x[2] for x in runs])
+        per_leak.append({"leak": a, "rho": r["rho"], "sigma_in": r["sigma_in"], "lambda": r["lambda"],
+                         "seeds": [x[0] for x in runs], "val_accuracy": acc.tolist(), "val_macro_f1": f1.tolist(),
+                         "acc_mean": float(acc.mean()), "acc_std": float(acc.std(ddof=1)),
+                         "acc_min": float(acc.min()), "acc_max": float(acc.max()),
+                         "f1_mean": float(f1.mean()), "f1_std": float(f1.std(ddof=1))})
+    return per_leak, rows
 
 
 def _plot_heatmaps(cells: dict, rhos, sigmas, label: str, path: Path) -> None:
@@ -406,6 +470,71 @@ def _print_diag(d: dict) -> None:
           f"{e['first_t_max_dist_below_1e-6']}")
 
 
+# ---------------------------------------------------------------- stage: fxval (val only)
+
+
+def fxval(out_root: Path) -> dict:
+    """Fixed-point accuracy of DIR's selected model on val (2026-11-26). Never touches the test split.
+
+    Same readout refit and power-of-2 rescale as `final`, then fixedpoint.run_fixed with HW_CONFIG (the
+    refit_common.h types) against fixedpoint.run_float (float64), both on the scaled weights.
+    """
+    p = _paths(out_root)
+    summary, sel, res = _load_selection(p)
+    if sel["readout"] != "last":
+        raise SystemExit(f"fxval supports only the x[T] readout ('last'); this run selected {sel['readout']!r}")
+    leak = float(sel["leak"])
+    leak_shift = fixedpoint.leak_shift(leak)
+    splits, _ = data.load_splits()
+    fit, val = splits["fit"], splits["val"]
+
+    W_out, b_out, _ = ridge_solve(ridge_prepare(features(res, fit.X, leak, "last"), fit.y), sel["lambda"])
+    arrays = {**res, "W_out": W_out, "b_out": b_out}
+    _, z_val = metrics.forward_batch(*export.as_roles("esn", arrays), val.X, leak=leak)
+    val_check = evaluate(val.y, z_val)["accuracy"]
+    if val_check != summary["val"]["accuracy"]:
+        raise SystemExit(f"refit val accuracy {val_check} != tune.json {summary['val']['accuracy']}")
+    k, arrays_hw, clipped = readout_scale(arrays)
+    roles = export.as_roles("esn", arrays_hw)
+
+    t0 = time.perf_counter()
+    ref = fixedpoint.run_float(roles, val.X, leak=leak)
+    fx = fixedpoint.run_fixed(roles, val.X, fixedpoint.HW_CONFIG, leak=leak)
+    cmp = fixedpoint.compare(fx, ref, val.y)
+    m_fx = evaluate(val.y, fx["z"])
+    st = fx["stats"]
+    out = {
+        "model": {k_: sel[k_] for k_ in ("seed", "rho", "sigma_in", "sigma_b", "lambda", "leak", "readout")},
+        "leak_shift": leak_shift,
+        "split": "val",
+        "config": fixedpoint.HW_CONFIG.describe(),
+        "readout_scale_k": k,
+        "weights_clipped": clipped,
+        "val_float32_accuracy": val_check,
+        "compare_fixed_vs_float64": cmp,
+        "val_fixed_per_class_f1": m_fx["per_class_f1"],
+        "overflows": {n: st[n] for n in ("acc_overflow", "state_overflow", "logit_overflow")},
+        "inputs_clipped": st["input_clipped"],
+        "max_abs_preact": st["max_abs_preact"],
+        "max_abs_logit": st["max_abs_logit"],
+        "time_s": time.perf_counter() - t0,
+    }
+    p["results"].mkdir(parents=True, exist_ok=True)
+    (p["results"] / "fxval.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    print(f"leak {leak:g} (shift {leak_shift})  rho {sel['rho']:g}  sigma_in {sel['sigma_in']:g}  "
+          f"lambda {sel['lambda']:.0e}  readout scale k={k}")
+    print(f"VAL float64 acc {cmp['acc_float']:.4f}  fixed acc {cmp['acc']:.4f}  "
+          f"drop {cmp['acc_drop_pp']:+.2f} pp  agreement {cmp['agreement']:.4f} ({cmp['n_disagree']} windows)")
+    print(f"macro-F1 float64 {cmp['f1_float']:.4f}  fixed {cmp['f1']:.4f}  "
+          f"max|dx[T]| {cmp['max_dx']:.2e}  mean|dx[T]| {cmp['mean_dx']:.2e}  max|dz| {cmp['max_dz']:.2e}")
+    print("fixed per-class F1: " + "  ".join(f"{n[:8]} {f:.2f}" for n, f in zip(data.CLASS_NAMES,
+                                                                               m_fx["per_class_f1"])))
+    print(f"overflows {out['overflows']}  inputs clipped {out['inputs_clipped']}  "
+          f"weights clipped {sum(clipped.values())}  ({out['time_s']:.0f} s)")
+    print(f"-> {p['results'] / 'fxval.json'}")
+    return out
+
+
 # ---------------------------------------------------------------- stage: final
 
 
@@ -416,10 +545,11 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
     if out.exists() and not force:
         raise SystemExit(f"{out} exists: the test set was already evaluated. Use --force to redo it.")
     summary, sel, res = _load_selection(p)
-    if sel["leak"] != 1.0 or sel["readout"] != "final":
-        raise SystemExit(f"final/export supports only the spec model (leak 1, x[T] readout); this run selected "
-                         f"leak {sel['leak']:g}, readout {sel['readout']}. export.py / fixedpoint.py need "
-                         "changes first.")
+    if sel["readout"] != "last":
+        raise SystemExit(f"final/export supports only the x[T] readout ('last'); this run selected readout "
+                         f"{sel['readout']!r} (the mean readout was cancelled, Q10a).")
+    leak = float(sel["leak"])
+    leak_shift = fixedpoint.leak_shift(leak)  # refuse a leak the hardware can't shift, before touching test
     regen = make_reservoir(reservoir_base(sel["seed"]), sel["rho"], sel["sigma_in"], sel["sigma_b"])
     regen_identical = all(np.array_equal(regen[k], res[k]) for k in res)
 
@@ -427,9 +557,9 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
     fit, val, test = splits["fit"], splits["val"], splits["test"]
 
     # Q5a: refit the readout on the fit split only, with the selected lambda.
-    W_out, b_out, cond = ridge_solve(ridge_prepare(final_states(res, fit.X), fit.y), sel["lambda"])
+    W_out, b_out, cond = ridge_solve(ridge_prepare(features(res, fit.X, leak, "last"), fit.y), sel["lambda"])
     arrays = {**res, "W_out": W_out, "b_out": b_out}
-    _, z_val = metrics.forward_batch(*export.as_roles("esn", arrays), val.X)
+    _, z_val = metrics.forward_batch(*export.as_roles("esn", arrays), val.X, leak=leak)
     val_check = evaluate(val.y, z_val)["accuracy"]
     if val_check != summary["val"]["accuracy"]:
         raise SystemExit(f"refit val accuracy {val_check} != tune.json {summary['val']['accuracy']}")
@@ -444,8 +574,8 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
     # Q5b: parity, NumPy float32 vs float64 on the exported (scaled) weights.
     parity, z32 = {}, {}
     for name, split in (("val", val), ("test", test)):
-        _, z32[name] = metrics.forward_batch(*roles32, split.X)
-        _, z64 = metrics.forward_batch(*roles64, split.X.astype(np.float64))
+        _, z32[name] = metrics.forward_batch(*roles32, split.X, leak=leak)
+        _, z64 = metrics.forward_batch(*roles64, split.X.astype(np.float64), leak=leak)
         d = np.abs(z32[name] - z64).max(axis=1)
         parity[name] = {"max_abs_logit_diff": float(d.max()), "median_abs_logit_diff": float(np.median(d)),
                         "n_windows_over_1e-4": int(np.sum(d > 1e-4)),
@@ -458,7 +588,7 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
         raise RuntimeError(f"float32 vs float64 golden-window logit mismatch "
                            f"{parity['golden_max_abs_logit_diff']:.2e} > {PARITY_GOLDEN_LIMIT:g}")
 
-    _, z_test_unscaled = metrics.forward_batch(*export.as_roles("esn", arrays), test.X)
+    _, z_test_unscaled = metrics.forward_batch(*export.as_roles("esn", arrays), test.X, leak=leak)
     if not np.array_equal(metrics.predict(z_test_unscaled), metrics.predict(z32["test"])):
         raise RuntimeError("readout rescale changed a test class")
     test_m = evaluate(test.y, z32["test"])
@@ -468,16 +598,20 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
     if params != EXPECTED_PARAMS or macs["recurrent_path_per_step"] != EXPECTED_MACS_PER_STEP:
         raise RuntimeError(f"params {params} / MACs per step {macs['recurrent_path_per_step']} differ from the spec")
 
-    d = export.export_model("esn", arrays_hw, test.X, out_root=p["artifacts"])
+    d = export.export_model("esn", arrays_hw, test.X, out_root=p["artifacts"], leak=leak)
     reservoir_meta = json.loads((p["build"] / "reservoir.json").read_text(encoding="utf-8"))
     (d / "reservoir.json").write_text(json.dumps({**reservoir_meta, "readout_scale_k": k}, indent=2) + "\n",
                                       encoding="utf-8")
 
-    timing = metrics.time_per_window(lambda u: metrics.forward_window(*roles32, u), test.X[:timing_windows])
+    timing = metrics.time_per_window(lambda u: metrics.forward_window(*roles32, u, leak=leak),
+                                     test.X[:timing_windows])
     np.savez(p["results"] / "timing_samples.npz", samples_us=timing.pop("samples_us"))
 
     result = {
         **summary,
+        "selected": {**summary["selected"], "leak": leak, "readout": sel["readout"]},
+        "leak": leak,
+        "leak_shift": leak_shift,
         "params": params,
         "macs": macs,
         "test": test_m,
@@ -498,6 +632,8 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
     }
     p["results"].mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(f"leak {leak:g} (shift {leak_shift})  rho {sel['rho']:g}  sigma_in {sel['sigma_in']:g}  "
+          f"lambda {sel['lambda']:.0e}")
     print(f"TEST acc {test_m['accuracy']:.4f} macro-F1 {test_m['macro_f1']:.4f}  "
           f"(parity test max {parity['test']['max_abs_logit_diff']:.1e}, golden max "
           f"{parity['golden_max_abs_logit_diff']:.1e}, class changes 0)")
@@ -582,7 +718,7 @@ def diagnostics(arrays: dict, W_out_unscaled: np.ndarray, fit: data.Split, val: 
     rv = run_states(res, val.X, leak=leak, keep_all=True)
     if leak == 1.0:
         out["run_states_matches_forward_batch"] = bool(np.array_equal(rv["xT"], final_states(res, val.X)))
-    feat = rv["xT"] if readout == "final" else rv["mean"]
+    feat = rv["xT"] if readout == "last" else rv["mean"]
     out["readout_features_val"] = {"readout": readout, "max_abs": float(np.abs(feat).max()),
                                    "frac_abs_gt_0.95": float(np.mean(np.abs(feat) > 0.95)),
                                    "mean_abs": float(np.abs(feat).mean())}
@@ -598,7 +734,7 @@ def diagnostics(arrays: dict, W_out_unscaled: np.ndarray, fit: data.Split, val: 
     plt.close(fig)
     fig, ax = plt.subplots(figsize=(6, 4))
     ax.hist(feat.ravel(), bins=80)
-    ax.set_title(f"readout features ({'x[T]' if readout == 'final' else 'mean x[t]'}) over val, all neurons")
+    ax.set_title(f"readout features ({'x[T]' if readout == 'last' else 'mean x[t]'}) over val, all neurons")
     fig.tight_layout()
     fig.savefig(fig_dir / "readout_features_hist.png", dpi=120)
     plt.close(fig)
@@ -682,7 +818,7 @@ def diagnostics(arrays: dict, W_out_unscaled: np.ndarray, fit: data.Split, val: 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stage", choices=["tune", "diag", "final"])
+    ap.add_argument("stage", choices=["tune", "diag", "fxval", "final"])
     ap.add_argument("--out", type=Path, required=True,
                     help="write results/, build/ and artifacts/ under this directory (must be outside the repo)")
     ap.add_argument("--experiment", choices=sorted(EXPERIMENTS), default="A", help="tune: which grid (default A)")
@@ -700,6 +836,8 @@ def main() -> None:
             tune(args.experiment, args.seed, out_root, args.threads)
         elif args.stage == "diag":
             diag(out_root)
+        elif args.stage == "fxval":
+            fxval(out_root)
         else:
             final(out_root, args.force, args.timing_windows, args.threads)
     finally:

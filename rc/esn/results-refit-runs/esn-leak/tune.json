@@ -1,0 +1,291 @@
+{
+  "model": "esn",
+  "experiment": "leak",
+  "channels": [
+    "total_acc_x",
+    "total_acc_y",
+    "total_acc_z",
+    "body_gyro_x",
+    "body_gyro_y",
+    "body_gyro_z"
+  ],
+  "architecture": "ESN dense 64x64 tanh reservoir, leak 0.03125, 6 inputs; ridge readout 64->6 on x[T]",
+  "selected": {
+    "seed": 0,
+    "rho": 1.0,
+    "sigma_in": 0.5,
+    "sigma_b": 0.1,
+    "lambda": 1.0,
+    "leak": 0.03125,
+    "readout": "final"
+  },
+  "selected_row": {
+    "experiment": "leak",
+    "leak": 0.03125,
+    "readout": "final",
+    "rho": 1.0,
+    "sigma_in": 0.5,
+    "sigma_b": 0.1,
+    "lambda": 1.0,
+    "val_accuracy": 0.8518518518518519,
+    "val_macro_f1": 0.8478931545636441,
+    "max_abs_W_out": 2.171940565109253,
+    "max_abs_b_out": 0.9219621419906616,
+    "W_out_fro": 10.36270523071289,
+    "cond": 30272.883452516246,
+    "rho_achieved": 0.9999999900262975,
+    "W_res_norm2": 1.9904954313960135,
+    "max_abs_W_in": 0.4996618628501892,
+    "max_abs_feature_fit": 0.9808142781257629,
+    "state_time_s": 0.81
+  },
+  "best_per_leak": [
+    {
+      "experiment": "leak",
+      "leak": 1.0,
+      "readout": "final",
+      "rho": 1.0,
+      "sigma_in": 1.0,
+      "sigma_b": 0.1,
+      "lambda": 100.0,
+      "val_accuracy": 0.6365740740740741,
+      "val_macro_f1": 0.608492456058176,
+      "max_abs_W_out": 0.18861064314842224,
+      "max_abs_b_out": 0.2608104944229126,
+      "W_out_fro": 1.064995288848877,
+      "cond": 547.7460668199609,
+      "rho_achieved": 0.9999999900262975,
+      "W_res_norm2": 1.9904954313960135,
+      "max_abs_W_in": 0.9993237257003784,
+      "max_abs_feature_fit": 1.0,
+      "state_time_s": 0.632
+    },
+    {
+      "experiment": "leak",
+      "leak": 0.5,
+      "readout": "final",
+      "rho": 1.1,
+      "sigma_in": 0.5,
+      "sigma_b": 0.1,
+      "lambda": 1.0,
+      "val_accuracy": 0.6743827160493827,
+      "val_macro_f1": 0.6454670054854844,
+      "max_abs_W_out": 0.5497116446495056,
+      "max_abs_b_out": 0.3494254946708679,
+      "W_out_fro": 3.25439190864563,
+      "cond": 6394.12133167702,
+      "rho_achieved": 1.1000000030016743,
+      "W_res_norm2": 2.189544971460491,
+      "max_abs_W_in": 0.4996618628501892,
+      "max_abs_feature_fit": 0.999998927116394,
+      "state_time_s": 0.775
+    },
+    {
+      "experiment": "leak",
+      "leak": 0.25,
+      "readout": "final",
+      "rho": 1.0,
+      "sigma_in": 0.5,
+      "sigma_b": 0.1,
+      "lambda": 10.0,
+      "val_accuracy": 0.7191358024691358,
+      "val_macro_f1": 0.6964968355182731,
+      "max_abs_W_out": 0.6129106283187866,
+      "max_abs_b_out": 0.3825390934944153,
+      "W_out_fro": 3.2689571380615234,
+      "cond": 3774.784590313808,
+      "rho_achieved": 0.9999999900262975,
+      "W_res_norm2": 1.9904954313960135,
+      "max_abs_W_in": 0.4996618628501892,
+      "max_abs_feature_fit": 0.9997535347938538,
+      "state_time_s": 0.656
+    },
+    {
+      "experiment": "leak",
+      "leak": 0.125,
+      "readout": "final",
+      "rho": 1.0,
+      "sigma_in": 0.5,
+      "sigma_b": 0.1,
+      "lambda": 10.0,
+      "val_accuracy": 0.7600308641975309,
+      "val_macro_f1": 0.7429634000537909,
+      "max_abs_W_out": 0.6624895930290222,
+      "max_abs_b_out": 0.4327184855937958,
+      "W_out_fro": 3.81960391998291,
+      "cond": 4136.130476323421,
+      "rho_achieved": 0.9999999900262975,
+      "W_res_norm2": 1.9904954313960135,
+      "max_abs_W_in": 0.4996618628501892,
+      "max_abs_feature_fit": 0.9989414811134338,
+      "state_time_s": 0.731
+    },
+    {
+      "experiment": "leak",
+      "leak": 0.0625,
+      "readout": "final",
+      "rho": 0.5,
+      "sigma_in": 0.5,
+      "sigma_b": 0.1,
+      "lambda": 0.001,
+      "val_accuracy": 0.8155864197530864,
+      "val_macro_f1": 0.8113589408309817,
+      "max_abs_W_out": 3.3687360286712646,
+      "max_abs_b_out": 1.2229845523834229,
+      "W_out_fro": 18.002004623413086,
+      "cond": 104194.6110251728,
+      "rho_achieved": 0.49999999501314873,
+      "W_res_norm2": 0.9952477156980067,
+      "max_abs_W_in": 0.4996618628501892,
+      "max_abs_feature_fit": 0.9968442320823669,
+      "state_time_s": 0.712
+    },
+    {
+      "experiment": "leak",
+      "leak": 0.03125,
+      "readout": "final",
+      "rho": 1.0,
+      "sigma_in": 0.5,
+      "sigma_b": 0.1,
+      "lambda": 1.0,
+      "val_accuracy": 0.8518518518518519,
+      "val_macro_f1": 0.8478931545636441,
+      "max_abs_W_out": 2.171940565109253,
+      "max_abs_b_out": 0.9219621419906616,
+      "W_out_fro": 10.36270523071289,
+      "cond": 30272.883452516246,
+      "rho_achieved": 0.9999999900262975,
+      "W_res_norm2": 1.9904954313960135,
+      "max_abs_W_in": 0.4996618628501892,
+      "max_abs_feature_fit": 0.9808142781257629,
+      "state_time_s": 0.81
+    }
+  ],
+  "selection": "max val accuracy, then val macro-F1, then larger lambda, smaller rho, smaller sigma_in, larger leak",
+  "ridge": "min ||X W + b - Y||^2 + lambda ||W||^2 on one-hot Y, intercept unpenalized, float64 solve",
+  "grid": {
+    "leak": [
+      1.0,
+      0.5,
+      0.25,
+      0.125,
+      0.0625,
+      0.03125
+    ],
+    "readout": "final",
+    "rho": [
+      0.5,
+      0.7,
+      0.9,
+      1.0,
+      1.1
+    ],
+    "sigma_in": [
+      0.1,
+      0.3,
+      0.5,
+      1.0
+    ],
+    "lambda": [
+      1e-06,
+      1e-05,
+      0.0001,
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0
+    ],
+    "sigma_b": 0.1
+  },
+  "selected_on_grid_edge": [
+    "leak"
+  ],
+  "val": {
+    "n": 1296,
+    "accuracy": 0.8518518518518519,
+    "macro_f1": 0.8478931545636441,
+    "per_class_f1": [
+      0.7913978494623656,
+      0.7914438502673797,
+      0.8293963254593176,
+      0.8473804100227791,
+      0.8277404921700223,
+      1.0
+    ],
+    "confusion": [
+      [
+        184,
+        10,
+        22,
+        0,
+        9,
+        0
+      ],
+      [
+        42,
+        148,
+        13,
+        0,
+        2,
+        0
+      ],
+      [
+        14,
+        11,
+        158,
+        1,
+        2,
+        0
+      ],
+      [
+        0,
+        0,
+        2,
+        186,
+        22,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        42,
+        185,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        243
+      ]
+    ]
+  },
+  "grid_time_s": 87.88150019999011,
+  "environment": {
+    "cpu_model": "Intel(R) Core(TM) Ultra 5 135H",
+    "logical_cpus": 18,
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "python": "3.15.2",
+    "numpy": "2.5.5",
+    "blas": [
+      {
+        "internal_api": "openblas",
+        "version": "0.3.34.237.2",
+        "num_threads": 18
+      },
+      {
+        "internal_api": "openblas",
+        "version": "0.3.31.dev",
+        "num_threads": 18
+      }
+    ],
+    "blas_threads_limit": null,
+    "device": "cpu"
+  }
+}

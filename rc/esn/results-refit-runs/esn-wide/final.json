@@ -1,0 +1,339 @@
+{
+  "model": "esn",
+  "experiment": "wide",
+  "channels": [
+    "total_acc_x",
+    "total_acc_y",
+    "total_acc_z",
+    "body_gyro_x",
+    "body_gyro_y",
+    "body_gyro_z"
+  ],
+  "architecture": "ESN dense 64x64 tanh reservoir, leak 1, 6 inputs; ridge readout 64->6 on x[T]",
+  "selected": {
+    "seed": 0,
+    "rho": 1.3,
+    "sigma_in": 1.0,
+    "sigma_b": 0.1,
+    "lambda": 100.0,
+    "leak": 1.0,
+    "readout": "last"
+  },
+  "selected_row": {
+    "experiment": "wide",
+    "leak": 1.0,
+    "readout": "final",
+    "rho": 1.3,
+    "sigma_in": 1.0,
+    "sigma_b": 0.1,
+    "lambda": 100.0,
+    "val_accuracy": 0.6458333333333334,
+    "val_macro_f1": 0.6177243740564541,
+    "max_abs_W_out": 0.16347664594650269,
+    "max_abs_b_out": 0.25112903118133545,
+    "W_out_fro": 0.9301334619522095,
+    "cond": 493.1704826464113,
+    "rho_achieved": 1.2999999870779826,
+    "W_res_norm2": 2.587644061082327,
+    "max_abs_W_in": 0.9993237257003784,
+    "max_abs_feature_fit": 1.0,
+    "state_time_s": 0.463
+  },
+  "best_per_leak": [
+    {
+      "experiment": "wide",
+      "leak": 1.0,
+      "readout": "final",
+      "rho": 1.3,
+      "sigma_in": 1.0,
+      "sigma_b": 0.1,
+      "lambda": 100.0,
+      "val_accuracy": 0.6458333333333334,
+      "val_macro_f1": 0.6177243740564541,
+      "max_abs_W_out": 0.16347664594650269,
+      "max_abs_b_out": 0.25112903118133545,
+      "W_out_fro": 0.9301334619522095,
+      "cond": 493.1704826464113,
+      "rho_achieved": 1.2999999870779826,
+      "W_res_norm2": 2.587644061082327,
+      "max_abs_W_in": 0.9993237257003784,
+      "max_abs_feature_fit": 1.0,
+      "state_time_s": 0.463
+    }
+  ],
+  "selection": "max val accuracy, then val macro-F1, then larger lambda, smaller rho, smaller sigma_in, larger leak",
+  "ridge": "min ||X W + b - Y||^2 + lambda ||W||^2 on one-hot Y, intercept unpenalized, float64 solve",
+  "grid": {
+    "leak": [
+      1.0
+    ],
+    "readout": "final",
+    "rho": [
+      0.9,
+      1.0,
+      1.1,
+      1.3,
+      1.5,
+      2.0
+    ],
+    "sigma_in": [
+      0.5,
+      1.0,
+      1.5,
+      1.9
+    ],
+    "lambda": [
+      1e-06,
+      1e-05,
+      0.0001,
+      0.001,
+      0.01,
+      0.1,
+      1.0,
+      10.0,
+      100.0,
+      1000.0,
+      10000.0
+    ],
+    "sigma_b": 0.1
+  },
+  "selected_on_grid_edge": [],
+  "val": {
+    "n": 1296,
+    "accuracy": 0.6458333333333334,
+    "macro_f1": 0.6177243740564541,
+    "per_class_f1": [
+      0.45665961945031713,
+      0.4301675977653631,
+      0.34285714285714286,
+      0.7712418300653595,
+      0.7276422764227642,
+      0.9777777777777777
+    ],
+    "confusion": [
+      [
+        108,
+        40,
+        42,
+        12,
+        21,
+        2
+      ],
+      [
+        73,
+        77,
+        33,
+        4,
+        18,
+        0
+      ],
+      [
+        58,
+        33,
+        54,
+        19,
+        14,
+        8
+      ],
+      [
+        1,
+        0,
+        0,
+        177,
+        32,
+        0
+      ],
+      [
+        8,
+        3,
+        0,
+        37,
+        179,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        1,
+        242
+      ]
+    ]
+  },
+  "grid_time_s": 12.545758599997498,
+  "environment": {
+    "cpu_model": "Intel(R) Core(TM) Ultra 5 135H",
+    "logical_cpus": 18,
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+    "python": "3.15.2",
+    "numpy": "2.5.5",
+    "blas": [
+      {
+        "internal_api": "openblas",
+        "version": "0.3.34.237.2",
+        "num_threads": 18
+      },
+      {
+        "internal_api": "openblas",
+        "version": "0.3.31.dev",
+        "num_threads": 18
+      }
+    ],
+    "blas_threads_limit": null,
+    "device": "cpu"
+  },
+  "leak": 1.0,
+  "leak_shift": 0,
+  "params": {
+    "trainable": 390,
+    "total": 4934
+  },
+  "macs": {
+    "recurrent_per_step": 4096,
+    "input_per_step": 384,
+    "recurrent_path_per_step": 4480,
+    "recurrent_path_per_window": 573440,
+    "readout_per_window": 384,
+    "total_per_window": 573824,
+    "tanh_per_step": 64,
+    "tanh_per_window": 8192
+  },
+  "test": {
+    "n": 2947,
+    "accuracy": 0.6403121818798778,
+    "macro_f1": 0.617956937142774,
+    "per_class_f1": [
+      0.49089165867689355,
+      0.503370786516854,
+      0.34433285509325684,
+      0.6918367346938775,
+      0.7168576104746317,
+      0.96045197740113
+    ],
+    "confusion": [
+      [
+        256,
+        75,
+        93,
+        37,
+        34,
+        1
+      ],
+      [
+        127,
+        224,
+        55,
+        22,
+        41,
+        2
+      ],
+      [
+        150,
+        85,
+        120,
+        23,
+        35,
+        7
+      ],
+      [
+        3,
+        0,
+        2,
+        339,
+        142,
+        5
+      ],
+      [
+        11,
+        10,
+        5,
+        68,
+        438,
+        0
+      ],
+      [
+        0,
+        25,
+        2,
+        0,
+        0,
+        510
+      ]
+    ]
+  },
+  "test_metrics_from": "NumPy float32 forward_batch with the exported (scaled) weights",
+  "val_refit_accuracy": 0.6458333333333334,
+  "readout": {
+    "lambda": 100.0,
+    "cond": 493.1704826464113,
+    "scale_k": 0,
+    "scale": 1.0,
+    "max_abs_W_out_unscaled": 0.16347664594650269,
+    "max_abs_b_out_unscaled": 0.25112903118133545,
+    "max_abs_W_out_exported": 0.16347664594650269,
+    "max_abs_b_out_exported": 0.25112903118133545,
+    "saturated_after_scale": {
+      "refit_W_in": 0,
+      "refit_W_res": 0,
+      "refit_b_res": 0,
+      "refit_W_out": 0,
+      "refit_b_out": 0
+    }
+  },
+  "parity": {
+    "val": {
+      "max_abs_logit_diff": 6.538625053176261e-06,
+      "median_abs_logit_diff": 9.455152071013995e-08,
+      "n_windows_over_1e-4": 0,
+      "class_changes": 0
+    },
+    "test": {
+      "max_abs_logit_diff": 4.521213796015999e-06,
+      "median_abs_logit_diff": 9.419278990813185e-08,
+      "n_windows_over_1e-4": 0,
+      "class_changes": 0
+    },
+    "golden_max_abs_logit_diff": 7.219650705048153e-07,
+    "rule": "fail on any test class change or golden max > 0.0001; whole-split max reported only"
+  },
+  "reservoir_regenerates_identically": true,
+  "timing_forward_window": {
+    "unit": "us per window (batch 1)",
+    "n_windows": 256,
+    "repeats": 5,
+    "warmup": 50,
+    "median": 338.3,
+    "p25": 333.5,
+    "p75": 392.7,
+    "iqr": 59.19999999999999,
+    "p5": 329.795,
+    "p95": 737.615,
+    "min": 324.8,
+    "mean": 420.96960937500006,
+    "std": 161.60463369315067,
+    "machine": {
+      "cpu_model": "Intel(R) Core(TM) Ultra 5 135H",
+      "logical_cpus": 18,
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+      "python": "3.15.2",
+      "numpy": "2.5.5",
+      "blas": [
+        {
+          "internal_api": "openblas",
+          "version": "0.3.34.237.2",
+          "num_threads": 1
+        },
+        {
+          "internal_api": "openblas",
+          "version": "0.3.31.dev",
+          "num_threads": 1
+        }
+      ],
+      "blas_threads_limit": 1
+    }
+  },
+  "export_dir": "C:\\Users\\arao\\source\\refit-runs\\esn-wide\\artifacts\\esn"
+}
