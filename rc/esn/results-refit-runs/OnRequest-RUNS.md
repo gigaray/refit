@@ -93,5 +93,26 @@ Gaps in these records (kept, not hidden):
 | Settings, results, logs (`tune.json`, `grid.csv`, `seed_spread.csv`, `final.json`, `fxval.json`, `diagnostics.json`, `*.log.txt`) | `rc/esn/results-refit-runs/<run>/` | yes (PR #10) |
 | ESN exports (weights, golden vectors) | `artifacts/esn/a1-32/`, `artifacts/esn/a1-64/` | yes (PR #10) |
 | Decisions and evidence | `rc/esn/OnRequest-esn-design-questions.md`; spec `spec/model_spec.md` | yes |
-| Figures, `timing_samples.npz`, fixed-point sweep outputs, RNN run (`ronnie-rnn-A`) | `C:\Users\arao\source\refit-runs\` (about 14 MB) | no: **one copy on the laptop; backup still to do** |
+| Everything else: figures, `timing_samples.npz`, fixed-point sweep outputs, frozen reservoirs, original exports, the RNN run (`ronnie-rnn-A`); file by file in Table 4 | `C:\Users\arao\source\refit-runs\` (about 14 MB, 210 files) | no; zip backup in Table 5 |
 | Day-by-day log | `C:\Users\arao\worklog\refit.md` | no (outside the repo) |
+
+**Table 4.** What is in `C:\Users\arao\source\refit-runs\` (inventoried 2026-11-27; paths are inside `<run>\`).
+
+| Files | Runs | What they are | Copy in the repo? |
+|---|---|---|---|
+| `tune.json`, `grid.csv`, `seed_spread.csv`, `final.json`, `fxval.json`, `diagnostics.json` (under `results\esn\`), and the run logs | all ESN runs | settings, results, logs | yes: `rc/esn/results-refit-runs/<run>/` |
+| `results\esn\figures\*.png` (≈ 70) | all ESN runs | diag plots (eigenvalues, ESP, Jacobian, probes, traces, histograms) and tune heatmaps | no |
+| `results\esn\timing_samples.npz` | 4 finals | raw run-time samples | no |
+| `results\numerics\quant_esn.{md,csv,json}` | `esn-leak`, `esn-leakx` | fixed-point sweeps (rows 17–18) | equivalent: Ronnie's `results/numerics/quant_esn_a1-*` (same tables; CSV differs at ~1e-13 relative) |
+| `build\esn\reservoir.npz`, `reservoir.json` | all 5 ESN runs | the frozen W_in, W_res, b_res and their settings | no. **Needed to reproduce a run without regenerating the reservoir** |
+| `artifacts\esn\` (`weights.*`, `weights_fixed.h`, `reservoir.json`, `golden\`) | `esn-leak`, `esn-leakx` | the exports | yes: `artifacts/esn/a1-32/`, `a1-64/` (only the golden manifest's norm path differs) |
+| `artifacts\esn\` | `esn-A`, `esn-wide` | exports of the a = 1 ablations | no |
+| `build\rnn\selected.pt`, `artifacts\rnn\`, `results\rnn\` (`tune.json`, `grid.csv`, `history.csv`, `final.json`), `diag\parity.json` | `ronnie-rnn-A` | the RNN checkpoint, export, results and parity check | not compared with the repo's `artifacts/rnn/` |
+
+`esn-mean` has no `artifacts\` (it was cancelled before `final`).
+
+**Table 5.** Backups of `refit-runs`. Add a row for each new backup; check a copy with `Get-FileHash <zip> -Algorithm SHA256`.
+
+| Date | File | Where | Size | Files | SHA-256 |
+|---|---|---|---|---|---|
+| 2026-11-26 23:51 | `refit-runs-2026-11-26.zip` (`Compress-Archive` of the whole folder) | `C:\Users\arao\source\refit-local-only\` (same laptop; **no off-laptop copy yet**) | 10,759,416 B | 210 | `14EC766C08A819BC4D3E05B1CBB3C1A89EF06EE1A1805F8D8AB49D7EE2804CAC` |
