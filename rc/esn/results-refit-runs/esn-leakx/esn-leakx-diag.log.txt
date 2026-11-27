@@ -2,4 +2,4 @@ rho achieved 1.100  ||W_res||_2 2.190  leak 0.015625
 linear probes (val acc): t=32 0.7654  t=64 0.8302  t=96 0.8410  t=128 0.8588
 ||dx[T]/dx[t]||_2 median: t=0 8.7e-01  t=32 9.4e-01  t=64 1.0e+00  t=96 1.0e+00  t=127 1.0e+00
 ESP: max ||x_a[T] - x_b[T]|| 2.3e+00, first t with max < 1e-6: None
-diagnostics -> C:\Users\arao\source\refit-runs\esn-leakx\results\esn\diagnostics.json and C:\Users\arao\source\refit-runs\esn-leakx\results\esn\figures
+diagnostics -> ..\refit-runs\esn-leakx\results\esn\diagnostics.json and ..\refit-runs\esn-leakx\results\esn\figures

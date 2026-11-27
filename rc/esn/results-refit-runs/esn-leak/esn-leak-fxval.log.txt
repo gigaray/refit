@@ -3,4 +3,4 @@ VAL float64 acc 0.8519  fixed acc 0.8526  drop -0.08 pp  agreement 0.9992 (1 win
 macro-F1 float64 0.8479  fixed 0.8488  max|dx[T]| 5.46e-04  mean|dx[T]| 8.37e-05  max|dz| 1.74e-03
 fixed per-class F1: WALKING 0.79  WALKING_ 0.79  WALKING_ 0.83  SITTING 0.85  STANDING 0.83  LAYING 1.00
 overflows {'acc_overflow': 0, 'state_overflow': 0, 'logit_overflow': 0}  inputs clipped 0  weights clipped 0  (12 s)
--> C:\Users\arao\source\refit-runs\esn-leak\results\esn\fxval.json
+-> ..\refit-runs\esn-leak\results\esn\fxval.json

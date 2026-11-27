@@ -84,6 +84,13 @@ Gaps in these records (kept, not hidden):
   - the RNN rows don't record a code version.
 - **Environment:** row 4 has no `environment`.
 
+Edited after the runs (2026-11-27, item 5 of Ronnie's review notes). Only paths and one label changed; no number changed:
+- **`export_dir` in the 4 `final.json` files:** the absolute path `C:\Users\arao\source\refit-runs\<run>\artifacts\esn` became `../refit-runs/<run>/artifacts/esn`, relative to the repo root.
+- **The 11 `*.log.txt` files (15 lines):** `C:\Users\arao\source\` became `..\` in the `exported`, `fxval ->` and `diagnostics ->` lines.
+- **`artifacts/esn/a1-32/reservoir.json`:** `"readout": "final"` became `"last"`. They are the same readout, x[T]; `esn-leak` was tuned before the rename. Nothing hashes this file.
+- **`esn.py`** now records and prints these paths relative to the repo root. It stops at startup if `--out` is on a different drive from the repo, and the export always writes the current readout name.
+- **Not edited:** the originals in `C:\Users\arao\source\refit-runs\` and the zip in Table 5.
+
 ## 3. Where the files are
 
 **Table 3.** Storage locations.
