@@ -368,7 +368,7 @@ Spec §2 now defines the ESN as **leaky**, x = (1 − a)·x + a·tanh(…) with 
 - In float32 on the CPU, the parameters take about 20 KB for either model.
 - Data per window, host → PL: 1,536 B of input. PL → host: 24 B of logits (6 × 32 bits), or 1 byte if only the class is returned.
 
-**Table 18.** Run-time measurements: known values and what to measure.
+**Table 18.** Run-time measurements: known values and what to measure. "Board report" = Ronnie's `results/reports/board/summary.md` (758e394), checked by Ronnie against the raw logs.
 
 | Measurement | ESN a = 1/64 | ESN a = 1/32 | Vanilla RNN | Source |
 |---|---|---|---|---|
@@ -379,13 +379,14 @@ Spec §2 now defines the ESN as **leaky**, x = (1 − a)·x + a·tanh(…) with 
 | CPU latency per window, median, this laptop (Intel Core Ultra 5 135H) | 503 µs | 501 µs | not measured | `metrics` timing in `final` |
 | CPU p95 latency (Ronnie's PC) | 600.7 µs | 497.0 µs | 328.0 µs | `results/mc/summary.csv` |
 | CPU batch throughput, peak memory | to measure | to measure | to measure | `metrics` / tracemalloc |
-| Arm Cortex-A53 on the KR260, NumPy, per window | 14,569 µs | 14,646 µs | 7,911 µs | Ronnie's notes, 2026-11-27 |
-| FPGA latency per window | 27,862 cycles (co-sim, bit-exact); 278.8 µs kernel on the board | same | same | `results/reports/top/summary.md`; board (Ronnie's notes) |
-| FPGA initiation interval | one window at a time: interval = latency (28,110 cycles, csynth) | same | same | csynth (Ronnie's notes) |
-| FPGA clock, timing slack | 100 MHz; est. Fmax 137 MHz (csynth); post-implementation slack not reported | same | same | `results/reports/top/summary.md` |
-| FPGA LUT / FF / DSP / BRAM18, post-implementation | 7,131 / 9,359 / 79 / 2 | 6,923 / 9,378 / 79 / 2 | 6,915 / 8,436 / 79 / 2 | Vivado (Ronnie's notes) |
-| Power, whole module (idle 3.30 W); energy per window | 3.43 W; 956 µJ, 36 µJ above idle | 3.42 W; 954 µJ, 33 µJ above idle | above-idle energy the same as the ESN (Ronnie) | board measurement (Ronnie's notes) |
-| Kernel vs. end-to-end latency | 278.8 µs kernel; 283.5–283.7 µs end to end (range over the three models) | same | same | host timers on the board (Ronnie's notes) |
+| Arm Cortex-A53 on the KR260, NumPy, per window | 14,569 µs | 14,646 µs | 7,911 µs | board report §4 |
+| Arm Cortex-A53 on the KR260, C/C++ RC-ARM (`arm/`), per window | pending on the board (plan 4.2); x86 golden test passes, 64 / 64 (f99f4dc) | same | same | `arm/README.md` |
+| FPGA latency per window | 27,862 cycles (co-sim, bit-exact); 278.83 µs kernel on the board | same | 27,862 cycles; 278.97 µs kernel | `results/reports/top/summary.md`; board report §1 |
+| FPGA initiation interval | one window at a time: interval = latency (28,109 cycles, csynth) | same | same | `results/reports/top/summary.md`; board report §1 |
+| FPGA clock, timing slack | 100 MHz; est. Fmax 137 MHz (csynth); post-implementation WNS +3.348 ns, WHS +0.010 ns, 0 critical warnings | 100 MHz; 137 MHz; WNS +2.652 ns, WHS +0.011 ns, 0 critical warnings | 100 MHz; 137 MHz; WNS +3.683 ns, WHS +0.011 ns, 0 critical warnings | `results/reports/top/summary.md`; board report §2 |
+| FPGA LUT / FF / DSP / BRAM18, post-implementation | 7,131 / 9,359 / 79 / 2 | 6,923 / 9,378 / 79 / 2 | 6,915 / 8,436 / 79 / 2 | Vivado; board report §2 |
+| Power, whole module (idle 3.30 W); energy per window | 3.43 W; 956 µJ, 36 µJ above idle | 3.42 W; 954 µJ, 33 µJ above idle | 3.42 W; 954 µJ, 33 µJ above idle | board report §3 (INA260, 10 mW resolution ≈ ±3 µJ) |
+| Kernel vs. end-to-end latency | 278.83 µs kernel; 283.47 µs end to end | 278.83 µs; 283.65 µs | 278.97 µs; 283.56 µs | board report §1 (medians of 2,000 runs) |
 | Per `tanh_lut` instance (shared) | II 1, 4 cycles, 318 LUT, 230 FF, 1 DSP, 1 BRAM18 at 100 MHz | same | same | spec §5 (csynth estimate) |
 
 ### Training and tuning: ESN (leaky) vs. vanilla RNN
@@ -410,7 +411,7 @@ Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RN
 | What changes on the FPGA when retrained | only W_out, b_out (390 values); W_res, W_in, b_res stay | every weight |
 | Inference datapath | the same as the RNN, plus the leak blend (Table 16) | — |
 
-**Table 20.** ESN (leaky) vs. vanilla RNN, v1.0: what is measured (on this laptop, on Ronnie's PC, on the KR260 board), what is pending, and what holds only in principle. Updated 2026-11-27 with Ronnie's numbers.
+**Table 20.** ESN (leaky) vs. vanilla RNN, v1.0: what is measured (on this laptop, on Ronnie's PC, on the KR260 board), what is pending, and what holds only in principle. Updated 2026-11-27 with Ronnie's numbers; board numbers from the board report (`results/reports/board/summary.md`, 758e394).
 
 RNN = the committed model (test 0.857, on the FPGA), except the training rows, which use the laptop retrain so that both models are timed on the same laptop. Machines: **laptop** = this laptop, Intel Core Ultra 5 135H; **Ronnie's PC** = AMD Ryzen 7 9800X3D; **board** = KR260 (FPGA at 100 MHz, Arm Cortex-A53).
 
@@ -425,24 +426,26 @@ RNN = the committed model (test 0.857, on the FPGA), except the training rows, w
 | **Measured** | Fixed point vs. float (simulated) | val: 1 and 0 of 1,296 windows change class; test: 1 and 2 of 2,947 (99.97%, 99.93%), accuracy unchanged, no overflow | 100% agreement on val and test | equal (both pass spec §6) | laptop and Ronnie's PC (identical); RUNS.md rows 17–18, `results/numerics/` |
 | **Measured** | CPU latency per window, like for like (float32 NumPy, batch 1, 1 BLAS thread, one harness) | 456 / 459 µs | 299 µs | **RNN** (≈ 1.5× faster: NumPy overhead of the blend step) | Ronnie's PC; `results/mc/summary.csv` |
 | **Measured** | CPU latency per window, `esn.py final` timing | 501 / 503 µs | not measured in the same harness | — | laptop; Table 15 |
-| **Measured** | Arm Cortex-A53, NumPy, per window | 14,646 / 14,569 µs | 7,911 µs | **RNN** (≈ 1.9×) | board; Ronnie's notes |
-| **Measured** | FPGA latency per window | 278.8 µs kernel (27,862 cycles in co-sim, bit-exact); 283.5–283.7 µs end to end | the same | equal (the leak costs no cycles) | board; `results/reports/top/summary.md`, Ronnie's notes |
-| **Measured** | FPGA initiation interval | one window at a time: interval = latency (28,110 cycles, csynth) | the same | equal | csynth; Ronnie's notes |
-| **Measured** | FPGA resources, post-implementation (LUT / FF / DSP / BRAM18) | 6,923 / 9,378 / 79 / 2; 7,131 / 9,359 / 79 / 2 | 6,915 / 8,436 / 79 / 2 | about equal (ESN +0.1–3% LUT, +11% FF; same DSP and BRAM) | Vivado; Ronnie's notes |
-| **Measured** | Power (whole module, idle 3.30 W); energy per window | 3.42 / 3.43 W; 954 / 956 µJ, 33 / 36 µJ above idle | above-idle energy the same as the ESN | equal | board; Ronnie's notes |
-| **Measured** | Weights as compile-time constants | yes: `weights_fixed.h` | yes: `weights_fixed.h` | equal in practice: the same latency, about the same resources | board, Vivado; Ronnie's notes |
+| **Measured** | Arm Cortex-A53, NumPy, per window | 14,646 / 14,569 µs | 7,911 µs | **RNN** (≈ 1.9×) | board; board report §4 |
+| **Measured** | FPGA latency per window | 278.83 µs kernel (27,862 cycles in co-sim, bit-exact); 283.65 / 283.47 µs end to end | 278.97 µs kernel (27,862 cycles); 283.56 µs end to end | equal (the leak costs no cycles) | board; `results/reports/top/summary.md`, board report §1 |
+| **Measured** | FPGA initiation interval | one window at a time: interval = latency (28,109 cycles, csynth) | the same | equal | csynth; `results/reports/top/summary.md`, board report §1 |
+| **Measured** | FPGA resources, post-implementation (LUT / FF / DSP / BRAM18) | 6,923 / 9,378 / 79 / 2; 7,131 / 9,359 / 79 / 2 | 6,915 / 8,436 / 79 / 2 | about equal (ESN +0.1–3% LUT, +11% FF; same DSP and BRAM) | Vivado; board report §2 |
+| **Measured** | FPGA timing at 100 MHz, post-implementation (WNS / WHS) | +2.652 / +0.011 ns; +3.348 / +0.010 ns; 0 critical warnings | +3.683 / +0.011 ns; 0 critical warnings | all meet timing (≥ 2.65 ns setup slack) | Vivado; board report §2 |
+| **Measured** | Power (whole module, idle 3.30 W); energy per window | 3.42 / 3.43 W; 954 / 956 µJ, 33 / 36 µJ above idle | 3.42 W; 954 µJ, 33 µJ above idle | equal (within the sensor's ±3 µJ) | board; board report §3 |
+| **Measured** | Weights as compile-time constants | yes: `weights_fixed.h` | yes: `weights_fixed.h` | equal in practice: the same latency, about the same resources | board, Vivado; board report §1–2 |
 | Computed | Inference MACs, memory | identical at density 1, + 1.4% additional for leaky | — | equal | Tables 16–17 |
-| **Pending (v1.0)** | CPU batch throughput, peak memory; FPGA post-implementation timing slack | to measure | to measure | — | Table 18 |
+| **Pending (v1.0)** | CPU batch throughput, peak memory | to measure | to measure | — | Table 18 |
+| **Pending (v1.0)** | Arm Cortex-A53, C/C++ RC-ARM (`arm/`), per window | to measure on the board (plan 4.2) | to measure | — | x86 golden test passes for all three models (f99f4dc, `arm/README.md`) |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Sparse reservoir (density d; Table 23 row 1) | possible, because W_res is frozen | not applicable (W_rec is trained dense) | ESN, in principle | — |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Constant-coefficient W_res (Table 23 row 3): an ESN-only saving would need this or a sparse design; with both models' weights as constants today, they come out equal | possible | not applicable to a retrainable design | ESN, in principle | — |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Readout-only retraining on the device, e.g. per user (Table 23 row 4) | 390 values; datapath unchanged | every weight | ESN, in principle | — |
 
 - **Measured ESN advantages (v1.0):** training time, training stability and the number of values trained (laptop).
-- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64), and CPU latency (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53).
-- **Measured equal:** fixed-point agreement, FPGA latency (278.8 µs) and interval, DSP and BRAM, energy per window. LUT and FF differ by 0.1–11%.
-- **Pending in v1.0:** CPU batch throughput and peak memory, and the post-implementation timing slack.
+- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64), and CPU latency (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53, both in NumPy).
+- **Measured equal:** fixed-point agreement, FPGA latency (278.8–279.0 µs) and interval, timing at 100 MHz, DSP and BRAM, energy per window. LUT and FF differ by 0.1–11%.
+- **Pending in v1.0:** CPU batch throughput and peak memory, and the C/C++ RC-ARM on the A53 (plan 4.2). Until it is measured, the A53 numbers and the FPGA's 52–53× speed-up over the A53 are against NumPy, not C/C++.
 - **In principle only:** the ESN's possible hardware advantages (sparse or constant-coefficient W_res, readout-only retraining) are set for v1.1 testing (Table 23).
-- The board numbers (A53, kernel and end-to-end latency, post-implementation resources, power) are from Ronnie's review notes of 2026-11-27; they are not yet in a committed report.
+- The board numbers (A53 NumPy, kernel and end-to-end latency, post-implementation resources and timing, power and energy) are from Ronnie's board report, `results/reports/board/summary.md` (758e394). Ronnie checked Table 20 against the raw logs (PR #11 review).
 
 ## From the laptop to the FPGA: what the steps are (2026-11-26)
 
@@ -476,7 +479,7 @@ So for the FPGA the question is: **after all that rounding, does the model still
 | 3. Export | `final` writes `artifacts/esn/a1-32/` and `a1-64/`: `weights_fixed.h` (weights already rounded, plus `REFIT_LEAK_SHIFT`) and the golden vectors (64 test windows with the exact expected outputs) | What exactly must the FPGA load, and what must it output? | **Done**: merged in PR #10 |
 | 4. HLS C++ | the FPGA design written in C++ with `ap_fixed` types; C simulation on the golden windows | Does the design compute bit for bit what step 2 predicts? | **Done** (Ronnie, 2026-11-26, top-level IP `esn_accelerator`): C simulation bit-exact against `golden/fixed/` on all 6 stages for both ESNs; 64 / 64 classes. `results/reports/top/summary.md` |
 | 5. Synthesis | Vitis HLS turns the C++ into a circuit; RTL co-simulation | How many clock cycles? How many LUTs, DSPs, BRAMs? Does the RTL still match? | **Done** (Ronnie, HLS estimates, not post-implementation): C/RTL co-simulation PASS, bit-exact, for both ESNs. Table 22 |
-| 6. On the board | KR260: the Arm core normalizes the input and sends it to the FPGA, then reads back the class | Same answers as the golden vectors? Latency, power, energy per window? | **Done** (Ronnie, review notes 2026-11-27): bitstreams built and board tests pass for both ESNs. Kernel 278.8 µs per window for all three models, 283.5–283.7 µs end to end; power and energy in Tables 18 and 20 |
+| 6. On the board | KR260: the Arm core normalizes the input and sends it to the FPGA, then reads back the class | Same answers as the golden vectors? Latency, power, energy per window? | **Done** (Ronnie, board report `results/reports/board/summary.md`, 758e394): golden 64 / 64 bit-exact for both ESNs. Kernel 278.83 µs per window (RNN 278.97), 283.47–283.65 µs end to end; timing met at 100 MHz; power and energy in Tables 18 and 20 |
 
 **Table 22.** Top-level IP (`esn_accelerator`), Vitis HLS 2026.1, xck26, 100 MHz target, 64 golden windows. From Ronnie's `results/reports/top/summary.md` (HLS estimates and co-simulation; not post-implementation, not on the board).
 
@@ -492,7 +495,7 @@ So for the FPGA the question is: **after all that rounding, does the model still
 
 - **The leak costs no clock cycles:** all three models have the same latency. Only the compiled-in weight ROMs differ, which is why FF, LUT and BRAM move a little between models.
 - All three use under 7% of any K26 resource (1,248 DSP, 234,240 FF, 117,120 LUT, 288 BRAM_18K).
-- Per window: 278.8 µs measured on the board (kernel) vs. about 500 µs in NumPy on the laptop (Table 15), 456–459 µs on Ronnie's PC, and about 14.6 ms in NumPy on the board's Arm A53 (Table 20).
+- Per window: 278.8 µs measured on the board (kernel) vs. about 500 µs in NumPy on the laptop (Table 15), 456–459 µs on Ronnie's PC, and about 14.6 ms in NumPy on the board's Arm A53 (Table 20; the C/C++ RC-ARM is not measured on the board yet).
 - Post-implementation resources (Vivado, Table 20) are lower than these HLS estimates: 2 BRAM18 and about 7,000 LUT for every model.
 
 ### What the laptop checks were for
