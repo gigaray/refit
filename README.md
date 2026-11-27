@@ -10,22 +10,25 @@ Team: Abhijit Rao, Tamjid Khan, Ronnie Yin.
 
 ## Results so far
 
-As of 2026-11-26. The project ends Dec 11; every number is labeled with where it comes from.
+As of 2026-11-27. The project ends Dec 11; every number is labeled with where it comes from.
 
-| Result | Value | Source |
-|---|---|---|
-| RNN accuracy, UCI-HAR test set | 0.857 (macro-F1 0.855), evaluated once | x86, PyTorch, [results/rnn/final.json](results/rnn/final.json) |
-| Leaky ESN accuracy, validation | 0.852 (macro-F1 0.848); test not evaluated yet | x86, NumPy, [rc/esn/](rc/esn/) |
-| Trained parameters | RNN 4,934 · ESN 390 (readout only) | both: 573,440 MACs per 128-step window |
-| Fixed point vs. float (RNN) | same class on 100% of validation and test windows | [results/numerics/quant_rnn.md](results/numerics/quant_rnn.md) |
-| FPGA vs. golden vectors | 64/64 windows bit-exact: C simulation, C/RTL co-simulation, and on the board | Vitis HLS 2026.1, KR260 |
-| FPGA latency per window | 278.8 µs kernel, 283.5 µs end-to-end (100 MHz) | KR260 board measurement |
-| Same model, NumPy | 7,842 µs on the KR260's Cortex-A53 · 300.7 µs on a Ryzen 7 9800X3D | board · PC, 1 thread, [results/mc/](results/mc/) |
-| FPGA resources | 6,915 LUT, 8,436 FF, 2 BRAM18, 79 DSP (about 6% of the K26) | Vivado 2026.1 post-route, `xck26-sfvc784-2LV-c` |
-| Energy per window (whole SOM, 5 V input) | 954 µJ on the FPGA vs. 27.6 mJ with NumPy on the Arm | KR260 power monitor (INA260) |
+| Result | RNN | ESN, leak 1/32 | ESN, leak 1/64 | Source |
+|---|---|---|---|---|
+| Test accuracy (macro-F1), evaluated once | 0.857 (0.855) | 0.815 (0.812) | 0.791 (0.772) | x86, [results/mc/](results/mc/) |
+| Validation accuracy | 0.935 | 0.852 | 0.859 | x86; validation picked leak 1/64 |
+| Trained parameters | 4,934 | 390 (readout only) | 390 (readout only) | all: 573,440 MACs per 128-step window |
+| Fixed point vs. float, same class on test | 100% | 99.97% | 99.93% | [results/numerics/](results/numerics/) |
+| FPGA vs. golden vectors (64 windows) | bit-exact | bit-exact | bit-exact | C simulation, C/RTL co-simulation and the board |
+| FPGA latency per window, kernel / end to end | 279.0 / 283.6 µs | 278.8 / 283.7 µs | 278.8 / 283.5 µs | KR260 board, 100 MHz, [results/reports/board/](results/reports/board/summary.md) |
+| NumPy on the KR260's Cortex-A53, 1 core | 7,911 µs | 14,646 µs | 14,569 µs | KR260 board |
+| NumPy on a Ryzen 7 9800X3D, 1 thread | 299 µs | 456 µs | 459 µs | PC, [results/mc/](results/mc/) |
+| FPGA resources (LUT / FF; all 2 BRAM18, 79 DSP) | 6,915 / 8,436 | 6,923 / 9,378 | 7,131 / 9,359 | Vivado 2026.1 post-route, `xck26-sfvc784-2LV-c` |
+| Energy per window, whole SOM at 5 V | 954 µJ | 954 µJ | 956 µJ | KR260 power monitor (INA260); RNN in NumPy on the Arm: 27.6 mJ |
 
-The FPGA and board rows use the RNN weights through the same datapath; a leaky test ESN gives the same
-latency and also matches bit for bit. They were measured on a build of the hardware sources now on `main`. The C++ Arm baseline (RC-ARM) and the final ESN on the board are still to come.
+The FPGA costs the same for all three models: the leak is a shift that adds no cycles, and the weights are
+compiled into the bitstream. ESN test numbers come from one reservoir draw (seed 0); over 10 seeds, the two
+leak rates tie on validation (0.841 ± 0.02). The C++ Arm baseline (RC-ARM, [`arm/`](arm/)) matches the golden
+vectors for all three models on x86; its timing on the board is still to come.
 
 ## How it works
 
@@ -48,7 +51,7 @@ flowchart LR
   ```text
   RNN:  h[t] = tanh(W_rec h[t-1] + W_x u[t] + b)                      all weights trained
   ESN:  x[t] = (1 - a) x[t-1] + a tanh(W_res x[t-1] + W_in u[t] + b)  only the readout is trained (ridge)
-        z = W_out x[T] + b_out,  class = argmax(z)                    leak rate a = 1/32 (a shift in hardware)
+        z = W_out x[T] + b_out,  class = argmax(z)                    leak rate a = 1/32 or 1/64 (a shift in hardware)
   ```
 
 - **Fixed point:** 16-bit inputs, weights and state; 20-bit readout weights; 32-bit accumulator; tanh from
@@ -60,8 +63,7 @@ flowchart LR
   and class.
 
 The shared contract (splits, dimensions, weight layout, number formats, error tolerances) is
-[spec/model_spec.md](spec/model_spec.md). It still describes the non-leaky ESN; the leaky form is in the
-Python tooling and the spec update is waiting on team sign-off.
+[spec/model_spec.md](spec/model_spec.md), including the leaky ESN (a = 2^-k) added after the proposal.
 
 ## Repository layout
 
@@ -76,9 +78,9 @@ Python tooling and the spec update is waiting on team sign-off.
 | [`hls/top/`](hls/top/) | Top-level accelerator IP (reservoir currently inside it), golden testbench | Tamjid |
 | [`vivado/`](vivado/) | Block design and bitstream scripts | Tamjid |
 | [`board/`](board/) | Kria app sources and on-board test, timing and power scripts | Ronnie |
-| [`arm/`](arm/) | RC-ARM: C++ ESN for the KR260 Arm cores | Tamjid |
+| [`arm/`](arm/) | RC-ARM: C++ ESN for the KR260 Arm cores, with a golden test and a benchmark | Tamjid |
 | [`host/`](host/) | Host driver for the FPGA accelerator | Tamjid |
-| [`results/`](results/) | Model comparison, numerics studies, readout synthesis reports | all |
+| [`results/`](results/) | Model comparison, numerics studies, synthesis and board reports | all |
 | [`docs/`](docs/) | Board walkthrough, HLS build notes, deployment plan | all |
 | [`scripts/`](scripts/) | Dataset download | all |
 
@@ -104,15 +106,18 @@ Reproducing the x86 results:
 | `python python/rnn.py final` | Trains the chosen RNN and evaluates the test set once (refuses a second run without `--force`) |
 | `python rc/esn/esn.py tune --out DIR` | ESN reservoir grid, validation only (see the script header for `diag` / `final`) |
 | `python python/export.py rnn` | Re-exports `artifacts/rnn/` (headers, `weights.bin`, golden vectors) from `weights.npz` |
-| `python python/mc_compare.py` | ESN vs. RNN: accuracy, F1, confusion matrices, parameters, MACs, latency → `results/mc/` |
-| `python python/fixedpoint.py --model rnn` | Fixed-point format sweep → `results/numerics/` |
-| `python python/esn_landing.py [--vitis]` | Every check that depends on the exported ESN, in one run |
+| `python python/mc_compare.py` | RNN and both ESNs: accuracy, F1, confusion matrices, parameters, MACs, latency → `results/mc/` |
+| `python python/fixedpoint.py --model esn/a1-64` | Fixed-point format sweep (`rnn`, `esn/a1-32`, `esn/a1-64`) → `results/numerics/` |
+| `python python/esn_landing.py --model esn/a1-64 [--vitis]` | Every check that depends on an exported ESN, in one run |
 
 Hardware:
 
 - **HLS (Vitis 2026.1):** `vitis-run --mode hls --tcl run_hls.tcl` in `hls/common/test/` or `hls/readout/`,
-  and `run_golden.tcl` in `hls/top/` for the end-to-end golden check. Each folder's README has a g++ command
-  that runs the same testbench without Vitis.
+  and `run_golden.tcl` in `hls/top/` for the end-to-end golden check. The RNN is the default model; set
+  `REFIT_MODEL_DIR=<repo>/artifacts/esn/a1-64` (or `esn/a1-32`) for an ESN. Each folder's README has a g++
+  command that runs the same testbench without Vitis.
+- **Arm (RC-ARM):** `make test-golden` in `arm/` (`MODEL=../artifacts/esn/a1-32` or `../artifacts/rnn` for the
+  others); `make arm` cross-compiles for the KR260.
 - **KR260:** set up the board with [docs/kr260_walkthrough.md](docs/kr260_walkthrough.md), then load and
   test the accelerator with [board/README.md](board/README.md) (bit-exact check, latency, power).
 

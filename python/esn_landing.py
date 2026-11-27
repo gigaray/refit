@@ -16,10 +16,10 @@ artifacts/esn/a1-32/), this runs the queued reruns and stops at the first failur
                run_golden.tcl (csim, csynth). Overwrites build/hls_readout/readout_v1 and build/hls_top/golden.
 
 Usage:
+    python python/esn_landing.py --model esn/a1-64                    # artifacts/esn/a1-64 (headline ESN)
     python python/esn_landing.py --model esn/a1-32                    # artifacts/esn/a1-32
-    python python/esn_landing.py                                      # artifacts/esn
-    python python/esn_landing.py --artifacts build/esn_dryrun/artifacts --splits val
-    python python/esn_landing.py --reexport --vitis
+    python python/esn_landing.py --artifacts build/esn_dryrun/artifacts --splits val   # <dir>/esn (flat)
+    python python/esn_landing.py --model esn/a1-64 --reexport --vitis
 
 Prints a summary and writes build/esn_landing/<tag>_summary.json (tag = <artifacts parent>-<name>,
 name = esn_a1-32 for esn/a1-32). Exit code 1 if any step failed.
