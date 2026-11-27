@@ -196,7 +196,7 @@ Best val accuracy per leak rate: a = 1: 0.637, ½: 0.674, ¼: 0.719, ⅛: 0.760,
    - The best ESN (mean, 0.887) matches Ronnie's logistic (0.881) and is about 6 pp below the RNN on the same laptop (0.947).
    - The gap is mostly in the walking classes (0.84–0.89 against 0.95–0.97) and in sitting/standing.
    - Grid search took 10 s for the ESN against 27 min for the RNN.
-   - Validation is only 4 subjects. The RNN dropped from 0.947 on val to 0.871 on test, and the ESN may drop too.
+   - Validation is only 4 subjects. The RNN (laptop retrain) dropped from 0.947 on val to 0.871 on test (the committed RNN: 0.935 → 0.857), and the ESN may drop too.
 
 ### Hardware cost of the two winners
 
@@ -288,9 +288,12 @@ Each of the four settings was fixed on val before test, and `final` evaluated te
 | `esn-leak` | a = 1/32, ρ 1.0, σ_in 0.5, λ 1 | 0.8519 | **0.8154** | 0.8116 | −3.7 pts |
 | `esn-A` (spec as written) | a = 1, ρ 1.0, σ_in 1.0, λ 1e2 | 0.6366 | 0.6396 | 0.6173 | +0.3 pts |
 | `esn-wide` | a = 1, ρ 1.3, σ_in 1.0, λ 1e2 | 0.6458 | 0.6403 | 0.6180 | −0.5 pts |
-| RNN (reference) | spec RNN, tuned (`ronnie-rnn-A`: lr 1e-3, wd 0, clip 1) | 0.9468 | 0.8707 | 0.8680 | −7.6 pts |
+| **RNN (reference, committed; the one on the FPGA)** | spec RNN, tuned (lr 1e-3, wd 0, clip 1); Ronnie, commit 4e3d2b4, 2026-11-16, his AMD PC | 0.9352 | **0.8571** | 0.8553 | −7.8 pts |
+| RNN, laptop retrain (reproduction run) | the same settings (`ronnie-rnn-A`, this laptop, 2026-11-23); different weights | 0.9468 | 0.8707 | 0.8680 | −7.6 pts |
 
 A's and wide's val numbers are the t = 128 linear probe from diag. For leakx and leak, that probe equals the val accuracy in tune.json.
+
+The RNN baseline is the committed model (Ronnie's review notes, 2026-11-27): it is the one exported to `artifacts/rnn` and run on the FPGA. The laptop retrain uses Ronnie's `rnn.py` and settings, but a different machine (Intel Core Ultra 5 135H vs. Ronnie's AMD Ryzen 7 9800X3D) and Python version, so it trained different weights. It stays in RUNS.md as a reproduction run, and its timings are kept where the ESN and the RNN are compared on the same laptop (Tables 19 and 20).
 
 **Table 15.** Hardware-path checks from `final`.
 
@@ -303,7 +306,7 @@ A's and wide's val numbers are the t = 128 linear probe from diag. For leakx and
 | CPU timing, median per window | 503 µs | 501 µs | 331 µs | 338 µs |
 
 - **The leak carries over to test:** +15 to +18 points over the spec's a = 1 (0.64 → 0.79–0.82).
-- **The leaky models drop from val to test, and so does the RNN (0.947 → 0.871, −7.6 pts); the a = 1 models don't.** These are explanations, not proof:
+- **The leaky models drop from val to test, and so does the RNN (committed model 0.935 → 0.857, −7.8 pts; the laptop retrain −7.6); the a = 1 models don't.** These are explanations, not proof:
   - Since the RNN drops by as much, much of the drop is likely a difference between the 4 val subjects and the 9 test subjects. It affects any model that is selected on val and fits it well.
   - Selection bias may add to it for the ESN: the leakx grid was the largest, so it had the most chances to fit the 4 val subjects by luck;
   - seed 0 was about 1.8 points above the 1/64 seed mean (0.859 vs. 0.841, Table 12);
@@ -316,6 +319,7 @@ A's and wide's val numbers are the t = 128 linear probe from diag. For leakx and
 **Proposed, not decided: selection for the next tuning round.** The "next round" is the tuning pass after this first full round (val → test → export → FPGA), e.g. the Table 11 ideas. Nothing mandates it.
 - Rank settings by the 10-seed mean val acc instead of seed 0's, to reduce the selection bias above. The deployed model still uses one fixed reservoir (seed 0), so this changes how a setting is chosen, not which seed runs.
 - Optional, the user's call: evaluate test on the 10 seeds of the two fixed settings, to see how much of the 2.4-point gap is reservoir luck. That uses test more than once per setting, but it chooses nothing.
+- **Set for v1.1 (decided by the user, 2026-11-27):** both items are rows 10–11 of Table 23. The test seed study changes nothing on the path to the FPGA.
 
 ## Compute, memory and run-time measurements: ESN vs. vanilla RNN (2026-11-26)
 
@@ -368,21 +372,25 @@ Spec §2 now defines the ESN as **leaky**, x = (1 − a)·x + a·tanh(…) with 
 
 | Measurement | ESN a = 1/64 | ESN a = 1/32 | Vanilla RNN | Source |
 |---|---|---|---|---|
-| Test acc / macro-F1, float | 0.791 / 0.772 | 0.815 / 0.812 | 0.871 / 0.868 | `final` logs |
-| Float parity (second implementation vs. NumPy reference), test max logit difference | 4.3e-7 (float32 vs. float64) | 2.5e-6 (float32 vs. float64) | 1.4e-3 (PyTorch vs. NumPy), same accuracy | `final` logs |
-| Fixed vs. float class agreement | val: 0 of 1,296 changed; test: to measure | val: 1 of 1,296 changed; test: to measure | 100% on val and test, 0.00 pp (spec §5, simulated) | `fxval`; `fixedpoint.py` after export |
-| CPU latency per window, median | 503 µs | 501 µs | not in `ronnie-rnn-A-final-2e-3.log` | `metrics` timing in `final` |
-| CPU p95/p99 latency, batch throughput, peak memory | to measure | to measure | to measure | `metrics` / tracemalloc |
-| FPGA latency (cycles, µs), initiation interval | to measure | to measure | to measure | Vitis HLS csynth, co-sim, on board |
-| FPGA clock, timing slack | to measure | to measure | to measure | Vivado |
-| FPGA LUT / FF / DSP / BRAM / URAM | to measure | to measure | to measure | Vivado utilization |
-| Power; energy per window = power × latency | to measure | to measure | to measure | `report_power`; board measurement |
-| Host ↔ PL transfer time; kernel vs. end-to-end latency | to measure | to measure | to measure | host timers |
+| Test acc / macro-F1, float | 0.791 / 0.772 | 0.815 / 0.812 | 0.857 / 0.855 (committed; laptop retrain 0.871 / 0.868) | `final` logs; `results/mc/summary.csv` |
+| Float parity (second implementation vs. NumPy reference), test max logit difference | 4.3e-7 (float32 vs. float64) | 2.5e-6 (float32 vs. float64) | 1.5e-5 (PyTorch vs. NumPy, committed; laptop retrain 1.4e-3), same accuracy | `final` logs; `results/rnn/final.json` |
+| Fixed vs. float class agreement | val: 0 of 1,296 changed; test: 2 of 2,947 (99.93%), 0.00 pp | val: 1 of 1,296 changed; test: 1 of 2,947 (99.97%), 0.00 pp | 100% on val and test, 0.00 pp (spec §5, simulated) | `fxval`; `fixedpoint.py` (RUNS.md rows 17–18; `results/numerics/`) |
+| CPU latency per window, median, like for like (Ronnie's PC: AMD Ryzen 7 9800X3D, float32 NumPy, batch 1, 1 BLAS thread) | 458.5 µs | 456.1 µs | 298.6 µs | `results/mc/summary.csv` |
+| CPU latency per window, median, this laptop (Intel Core Ultra 5 135H) | 503 µs | 501 µs | not measured | `metrics` timing in `final` |
+| CPU p95 latency (Ronnie's PC) | 600.7 µs | 497.0 µs | 328.0 µs | `results/mc/summary.csv` |
+| CPU batch throughput, peak memory | to measure | to measure | to measure | `metrics` / tracemalloc |
+| Arm Cortex-A53 on the KR260, NumPy, per window | 14,569 µs | 14,646 µs | 7,911 µs | Ronnie's notes, 2026-11-27 |
+| FPGA latency per window | 27,862 cycles (co-sim, bit-exact); 278.8 µs kernel on the board | same | same | `results/reports/top/summary.md`; board (Ronnie's notes) |
+| FPGA initiation interval | one window at a time: interval = latency (28,110 cycles, csynth) | same | same | csynth (Ronnie's notes) |
+| FPGA clock, timing slack | 100 MHz; est. Fmax 137 MHz (csynth); post-implementation slack not reported | same | same | `results/reports/top/summary.md` |
+| FPGA LUT / FF / DSP / BRAM18, post-implementation | 7,131 / 9,359 / 79 / 2 | 6,923 / 9,378 / 79 / 2 | 6,915 / 8,436 / 79 / 2 | Vivado (Ronnie's notes) |
+| Power, whole module (idle 3.30 W); energy per window | 3.43 W; 956 µJ, 36 µJ above idle | 3.42 W; 954 µJ, 33 µJ above idle | above-idle energy the same as the ESN (Ronnie) | board measurement (Ronnie's notes) |
+| Kernel vs. end-to-end latency | 278.8 µs kernel; 283.5–283.7 µs end to end (range over the three models) | same | same | host timers on the board (Ronnie's notes) |
 | Per `tanh_lut` instance (shared) | II 1, 4 cycles, 318 LUT, 230 FF, 1 DSP, 1 BRAM18 at 100 MHz | same | same | spec §5 (csynth estimate) |
 
 ### Training and tuning: ESN (leaky) vs. vanilla RNN
 
-Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RNN's shape and cost and the comparison isolates the training method. A sparse reservoir is in Table 11. The RNN column is from `python/rnn.py` and `refit-runs\ronnie-rnn-A-tune.log`.
+Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RNN's shape and cost and the comparison isolates the training method. A sparse reservoir is in Table 11. The RNN column is from `python/rnn.py` and the laptop retrain's log (`refit-runs\ronnie-rnn-A-tune.log`), so the ESN and the RNN are compared on the same laptop. The committed RNN (the baseline, on the FPGA) is quoted where marked.
 
 **Table 19.** How each model gets its weights.
 
@@ -393,38 +401,48 @@ Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RN
 | Trained | W_out, b_out: 390 values | all 4,934 values |
 | Method | ridge regression on one-hot targets, closed form: one 65 × 65 solve per λ, in float64 | backpropagation through time, cross-entropy, Adam, batch 64, PyTorch on CPU |
 | Stopping | none needed: one solve | early stopping on val acc (patience 40, max 300 epochs), best epoch restored |
-| Passes over the fit data (6,056 windows) | one forward pass per reservoir; every λ reuses it | forward + backward every epoch; selected config: best epoch 89 of about 129 run |
+| Passes over the fit data (6,056 windows) | one forward pass per reservoir; every λ reuses it | forward + backward every epoch; selected config: best epoch 89 of about 129 run (laptop retrain); best epoch 86 (committed) |
 | Tuned on val | a, ρ, σ_in, λ (seed 0 fixed) | lr {1e-3, 3e-3} × weight decay {0, 1e-4} × gradient clip {1, none} (seed 0 fixed) |
-| Grid size and time on the laptop | `leakx`: 8 × 5 × 6 = 240 reservoirs × 11 λ = 2,640 readouts in 193 s (≈ 0.8 s per reservoir) | 8 configs, 150–272 s each, ≈ 1,640 s in total (≈ 205 s per config) |
-| Selected | a = 1/64 (or 1/32), ρ, σ_in, λ: val 0.859 / 0.852 | lr 1e-3, wd 0, clip 1: val 0.947, F1 0.946 |
-| Gradient problems over 128 steps | none: nothing is backpropagated | seen in the log: the 4 unclipped configs end at val 0.85–0.89 against 0.93–0.95 clipped, and val acc collapses at times during training (e.g. 0.38 at epoch 40, lr 3e-3, no clip) |
-| Run-to-run variation | the reservoir draw: about ±0.02 val acc across 10 seeds (Table 12) | across seeds: not measured. Within a run, val acc swings by up to 0.2 between epochs (e.g. 0.947 at epoch 89, 0.738 at epoch 100) |
+| Grid size and time on the laptop | `leakx`: 8 × 5 × 6 = 240 reservoirs × 11 λ = 2,640 readouts in 193 s (≈ 0.8 s per reservoir) | laptop retrain: 8 configs, 150–272 s each, ≈ 1,640 s in total (≈ 205 s per config). The committed model's selected config took 76 s on Ronnie's AMD PC (a different machine; not comparable) |
+| Selected | a = 1/64 (or 1/32), ρ, σ_in, λ: val 0.859 / 0.852 | lr 1e-3, wd 0, clip 1: val 0.935, F1 0.934 (committed); val 0.947, F1 0.946 (laptop retrain) |
+| Gradient problems over 128 steps | none: nothing is backpropagated | seen in the laptop retrain's log: the 4 unclipped configs end at val 0.85–0.89 against 0.93–0.95 clipped, and val acc collapses at times during training (e.g. 0.38 at epoch 40, lr 3e-3, no clip) |
+| Run-to-run variation | the reservoir draw: about ±0.02 val acc across 10 seeds (Table 12) | across seeds: not measured. Within a run (laptop retrain), val acc swings by up to 0.2 between epochs (e.g. 0.947 at epoch 89, 0.738 at epoch 100) |
 | What changes on the FPGA when retrained | only W_out, b_out (390 values); W_res, W_in, b_res stay | every weight |
 | Inference datapath | the same as the RNN, plus the leak blend (Table 16) | — |
 
-**Table 20.** ESN (leaky) vs. vanilla RNN on the laptop, v1.0: what is measured, what is pending, and what holds only in principle.
+**Table 20.** ESN (leaky) vs. vanilla RNN, v1.0: what is measured (on this laptop, on Ronnie's PC, on the KR260 board), what is pending, and what holds only in principle. Updated 2026-11-27 with Ronnie's numbers.
 
-| Status | Aspect | ESN (a = 1/32, 1/64) | Vanilla RNN | Better |
-|---|---|---|---|---|
-| **Measured** | Test acc / macro-F1 | 0.815 / 0.812, 0.791 / 0.772 | 0.871 / 0.868 | **RNN** (+5.6 pts over 1/32) |
-| **Measured** | Val → test drop | −3.7, −6.8 pts | −7.6 pts | similar; ESN not worse |
-| **Measured** | Grid size and time | 240 reservoirs × 11 λ in 193 s | 8 configs in ≈ 1,640 s | **ESN**: 30× the settings in about 1/8 of the time |
-| **Measured** | Time per trained model | ≈ 0.8 s per reservoir (all 11 λ) | ≈ 205 s per config | **ESN**: ≈ 250× less |
-| **Measured** | Training stability | closed form, no gradients; same result for the same seed | without clipping: val 0.85–0.89 against 0.93–0.95; val acc swings during training | **ESN** |
-| **Measured** | Values trained | 390 | 4,934 | **ESN** |
-| **Measured** | Fixed point vs. float (simulated, val) | 1 and 0 of 1,296 windows change class | 100% agreement on val and test | equal (both pass) |
-| Computed | Inference MACs, memory | identical at density 1, + 1.4% additional for leaky | — | equal |
-| **Pending (v1.0)** | Fixed point vs. float on test, ESN | to measure | done | — |
-| **Pending (v1.0)** | CPU latency, like for like | 501 / 503 µs | not recorded | — |
-| **Pending (v1.0)** | FPGA latency, II, resources, power, energy per window | to measure | to measure | — |
-| In principle (set for v1.1 testing, not tested in current v1.0) | Sparse reservoir (density d, Table 11) | possible, because W_res is frozen | not applicable (W_rec is trained dense) | ESN, in principle |
-| In principle (set for v1.1 testing, not tested in current v1.0) | Constant W_res hard-wired at synthesis (no weight memory, constant-coefficient multipliers) | possible | not applicable to a retrainable design | ESN, in principle |
-| In principle (set for v1.1 testing, not tested in current v1.0) | Readout-only retraining on the device, e.g. per user | 390 values; datapath unchanged | every weight | ESN, in principle |
+RNN = the committed model (test 0.857, on the FPGA), except the training rows, which use the laptop retrain so that both models are timed on the same laptop. Machines: **laptop** = this laptop, Intel Core Ultra 5 135H; **Ronnie's PC** = AMD Ryzen 7 9800X3D; **board** = KR260 (FPGA at 100 MHz, Arm Cortex-A53).
 
-- **Measured ESN advantages (v1.0, laptop):** training time, training stability and the number of values trained.
-- **Measured RNN advantage:** accuracy, +5.6 pts on test over the better ESN.
-- **Pending in v1.0:** the ESN's fixed-point test check, a like-for-like CPU latency, and every FPGA number.
-- **In principle only:** the ESN's possible hardware advantages (sparse or constant W_res, readout-only retraining) are set for v1.1 testing.
+| Status | Aspect | ESN (a = 1/32, 1/64) | Vanilla RNN | Better | Measured on; source |
+|---|---|---|---|---|---|
+| **Measured** | Test acc / macro-F1 (float) | 0.815 / 0.812, 0.791 / 0.772 | 0.857 / 0.855 | **RNN** (+4.2 pts over 1/32, +6.6 over 1/64) | laptop (ESN), Ronnie's PC (RNN); Table 14, `results/mc/summary.csv` |
+| **Measured** | Val → test drop | −3.7, −6.8 pts | −7.8 pts | similar; ESN not worse | Table 14 |
+| **Measured** | Grid size and time | 240 reservoirs × 11 λ in 193 s | laptop retrain: 8 configs in ≈ 1,640 s | **ESN**: 30× the settings in about 1/8 of the time | laptop; Table 19 |
+| **Measured** | Time per trained model | ≈ 0.8 s per reservoir (all 11 λ) | laptop retrain: ≈ 205 s per config | **ESN**: ≈ 250× less | laptop; Table 19 |
+| **Measured** | Training stability | closed form, no gradients; same result for the same seed | laptop retrain: without clipping, val 0.85–0.89 against 0.93–0.95; val acc swings during training | **ESN** | laptop; Table 19 |
+| **Measured** | Values trained | 390 | 4,934 | **ESN** | Table 17 |
+| **Measured** | Fixed point vs. float (simulated) | val: 1 and 0 of 1,296 windows change class; test: 1 and 2 of 2,947 (99.97%, 99.93%), accuracy unchanged, no overflow | 100% agreement on val and test | equal (both pass spec §6) | laptop and Ronnie's PC (identical); RUNS.md rows 17–18, `results/numerics/` |
+| **Measured** | CPU latency per window, like for like (float32 NumPy, batch 1, 1 BLAS thread, one harness) | 456 / 459 µs | 299 µs | **RNN** (≈ 1.5× faster: NumPy overhead of the blend step) | Ronnie's PC; `results/mc/summary.csv` |
+| **Measured** | CPU latency per window, `esn.py final` timing | 501 / 503 µs | not measured in the same harness | — | laptop; Table 15 |
+| **Measured** | Arm Cortex-A53, NumPy, per window | 14,646 / 14,569 µs | 7,911 µs | **RNN** (≈ 1.9×) | board; Ronnie's notes |
+| **Measured** | FPGA latency per window | 278.8 µs kernel (27,862 cycles in co-sim, bit-exact); 283.5–283.7 µs end to end | the same | equal (the leak costs no cycles) | board; `results/reports/top/summary.md`, Ronnie's notes |
+| **Measured** | FPGA initiation interval | one window at a time: interval = latency (28,110 cycles, csynth) | the same | equal | csynth; Ronnie's notes |
+| **Measured** | FPGA resources, post-implementation (LUT / FF / DSP / BRAM18) | 6,923 / 9,378 / 79 / 2; 7,131 / 9,359 / 79 / 2 | 6,915 / 8,436 / 79 / 2 | about equal (ESN +0.1–3% LUT, +11% FF; same DSP and BRAM) | Vivado; Ronnie's notes |
+| **Measured** | Power (whole module, idle 3.30 W); energy per window | 3.42 / 3.43 W; 954 / 956 µJ, 33 / 36 µJ above idle | above-idle energy the same as the ESN | equal | board; Ronnie's notes |
+| **Measured** | Weights as compile-time constants | yes: `weights_fixed.h` | yes: `weights_fixed.h` | equal in practice: the same latency, about the same resources | board, Vivado; Ronnie's notes |
+| Computed | Inference MACs, memory | identical at density 1, + 1.4% additional for leaky | — | equal | Tables 16–17 |
+| **Pending (v1.0)** | CPU batch throughput, peak memory; FPGA post-implementation timing slack | to measure | to measure | — | Table 18 |
+| In principle (set for v1.1 testing, not tested in current v1.0) | Sparse reservoir (density d; Table 23 row 1) | possible, because W_res is frozen | not applicable (W_rec is trained dense) | ESN, in principle | — |
+| In principle (set for v1.1 testing, not tested in current v1.0) | Constant-coefficient W_res (Table 23 row 3): an ESN-only saving would need this or a sparse design; with both models' weights as constants today, they come out equal | possible | not applicable to a retrainable design | ESN, in principle | — |
+| In principle (set for v1.1 testing, not tested in current v1.0) | Readout-only retraining on the device, e.g. per user (Table 23 row 4) | 390 values; datapath unchanged | every weight | ESN, in principle | — |
+
+- **Measured ESN advantages (v1.0):** training time, training stability and the number of values trained (laptop).
+- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64), and CPU latency (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53).
+- **Measured equal:** fixed-point agreement, FPGA latency (278.8 µs) and interval, DSP and BRAM, energy per window. LUT and FF differ by 0.1–11%.
+- **Pending in v1.0:** CPU batch throughput and peak memory, and the post-implementation timing slack.
+- **In principle only:** the ESN's possible hardware advantages (sparse or constant-coefficient W_res, readout-only retraining) are set for v1.1 testing (Table 23).
+- The board numbers (A53, kernel and end-to-end latency, post-implementation resources, power) are from Ronnie's review notes of 2026-11-27; they are not yet in a committed report.
 
 ## From the laptop to the FPGA: what the steps are (2026-11-26)
 
@@ -458,7 +476,7 @@ So for the FPGA the question is: **after all that rounding, does the model still
 | 3. Export | `final` writes `artifacts/esn/a1-32/` and `a1-64/`: `weights_fixed.h` (weights already rounded, plus `REFIT_LEAK_SHIFT`) and the golden vectors (64 test windows with the exact expected outputs) | What exactly must the FPGA load, and what must it output? | **Done**: merged in PR #10 |
 | 4. HLS C++ | the FPGA design written in C++ with `ap_fixed` types; C simulation on the golden windows | Does the design compute bit for bit what step 2 predicts? | **Done** (Ronnie, 2026-11-26, top-level IP `esn_accelerator`): C simulation bit-exact against `golden/fixed/` on all 6 stages for both ESNs; 64 / 64 classes. `results/reports/top/summary.md` |
 | 5. Synthesis | Vitis HLS turns the C++ into a circuit; RTL co-simulation | How many clock cycles? How many LUTs, DSPs, BRAMs? Does the RTL still match? | **Done** (Ronnie, HLS estimates, not post-implementation): C/RTL co-simulation PASS, bit-exact, for both ESNs. Table 22 |
-| 6. On the board | KR260: the Arm core normalizes the input and sends it to the FPGA, then reads back the class | Same answers as the golden vectors? Latency, power, energy per window? | **To do for the ESNs.** The RNN on the board: 278.8–279.0 µs kernel time at 100 MHz (`results/reports/top/summary.md`). Table 18 lists what to measure |
+| 6. On the board | KR260: the Arm core normalizes the input and sends it to the FPGA, then reads back the class | Same answers as the golden vectors? Latency, power, energy per window? | **Done** (Ronnie, review notes 2026-11-27): bitstreams built and board tests pass for both ESNs. Kernel 278.8 µs per window for all three models, 283.5–283.7 µs end to end; power and energy in Tables 18 and 20 |
 
 **Table 22.** Top-level IP (`esn_accelerator`), Vitis HLS 2026.1, xck26, 100 MHz target, 64 golden windows. From Ronnie's `results/reports/top/summary.md` (HLS estimates and co-simulation; not post-implementation, not on the board).
 
@@ -474,13 +492,37 @@ So for the FPGA the question is: **after all that rounding, does the model still
 
 - **The leak costs no clock cycles:** all three models have the same latency. Only the compiled-in weight ROMs differ, which is why FF, LUT and BRAM move a little between models.
 - All three use under 7% of any K26 resource (1,248 DSP, 234,240 FF, 117,120 LUT, 288 BRAM_18K).
-- Per window: about 279 µs on the FPGA (estimate) vs. about 500 µs in NumPy on the laptop (Table 15). The FPGA number is the design at 100 MHz, not yet measured on the board for the ESNs.
+- Per window: 278.8 µs measured on the board (kernel) vs. about 500 µs in NumPy on the laptop (Table 15), 456–459 µs on Ronnie's PC, and about 14.6 ms in NumPy on the board's Arm A53 (Table 20).
+- Post-implementation resources (Vivado, Table 20) are lower than these HLS estimates: 2 BRAM18 and about 7,000 LUT for every model.
 
 ### What the laptop checks were for
 
 - `esn.py fxval` and the `fixedpoint.py` sweep are step 2: a rehearsal of the FPGA's arithmetic on the laptop. They showed the fixed-point version keeps the float accuracy, so the model is worth building in hardware.
 - The **golden vectors** from step 3 are the answer key. In step 4 the FPGA design must reproduce them **exactly**, bit for bit (spec §6). If it doesn't, the bug is in the HLS code, not in the model, because step 2 already showed what correct looks like.
 - At the end, three accuracies are compared: **float on the laptop, the fixed-point simulation, and the board**. The board's timing and resources are compared against the RNN's.
+
+## v1.1 candidates: everything set for after the first round (2026-11-27)
+
+The first round (v1.0) is: val pick → test → export → FPGA, for the leaky ESN at a = 1/32 and 1/64 on seed 0. None of the items below is part of it. Each will either be considered for v1.1 or called out in the report as future work. This list collects the items recorded elsewhere in this document (Q1, Table 11, Table 20, Q10a) and in Ronnie's review notes (2026-11-27); it was sent to Ronnie and Tamjid in the reply to those notes.
+
+**Table 23.** v1.1 candidates.
+
+| # | Item | What it would change | Where it came from |
+|---|---|---|---|
+| 1 | Sparse reservoir with a density parameter d (d = 1 dense, 0.5 half, …) | Fewer MACs, but only if the kernel skips the zeros; spec §2/§4 change | Q1 (b), Table 11 |
+| 2 | Simple cycle reservoir (a ring with one shared weight) | New kernel and spec change; Python experiment first | Q1 (c) |
+| 3 | Constant-coefficient W_res hard-wired at synthesis | A possible ESN-only hardware saving. Today both models are equal: both weight sets are compile-time constants (`weights_fixed.h`), with equal FPGA latency and resources (Ronnie, note 4) | Table 20 |
+| 4 | Readout-only retraining on the device (e.g. per user) | 390 values to retrain; datapath unchanged | Table 20 |
+| 5 | Refit the readout on fit + val (21 subjects, not 17) | None in hardware; reopens Q5a | Table 11 |
+| 6 | Two time scales (half the neurons at a = 1/8, half at 1/64) | One shift constant per group | Table 11 |
+| 7 | Separate input scaling for the acc and gyro channels | None in hardware (W_in values only) | Table 11 |
+| 8 | Mean-of-states readout (val 0.887 at a = 1, vs. 0.859 for the leaky x[T] pick) | Wider accumulators and a shift at window end; spec §3 | Q10a (cancelled for v1.0) |
+| 9 | Reservoir kernel speed-up (adder tree with double buffering ~95 µs; 4 neurons per cycle ~35 µs; rough estimates, not synthesized) | HLS kernel only; must stay bit-exact against `golden/fixed/` (`hls/top/golden_tb.cpp`) | Ronnie, note 7 |
+| 10 | Seed study on test: seeds 0–9 per leak rate, val-picked settings, test mean ± sd, no re-picking, no exports | None in hardware (the FPGA stays on seed 0); needs `esn.py final --seed` | Ronnie, note 3; "Proposed, not decided" under the Q9 test results |
+| 11 | Select settings by the 10-seed mean val acc, not seed 0's | None in hardware; changes how a setting is picked | "Proposed, not decided" under the Q9 test results |
+
+- **Why the seed study (row 10) waits (decided by the user, 2026-11-27):** it changes nothing on the path to the FPGA. Steps 1–5 are done, and step 6 (the board) uses only the seed-0 exports, which exist. It would only add a spread (mean ± sd) to the reported test accuracy. Until then, the report says the ESN test numbers are from one reservoir draw (seed 0), and that the 10-seed spread on val is about ±0.02 (Table 12).
+- Table 11 keeps the detail for rows 1 and 5–7 (density d, mask drawing, memory).
 
 ## Later: low-cost improvements, after the first full round (2026-11-26)
 
