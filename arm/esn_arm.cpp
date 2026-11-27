@@ -32,7 +32,7 @@ void esn_step(esn_state_t* state, const float u[N_IN], const esn_weights_t* weig
         }
 
         // Apply tanh activation
-        x_new[i] = tanhf(acc);
+        x_new[i] = state->x[i] + a * (tanhf(acc) - state->x[i]);
     }
 
     // Update state
