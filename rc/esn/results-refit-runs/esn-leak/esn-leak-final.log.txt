@@ -1,0 +1,9 @@
+leak 0.03125 (shift 5)  rho 1  sigma_in 0.5  lambda 1e+00
+TEST acc 0.8154 macro-F1 0.8116  (parity test max 2.5e-06, golden max 1.1e-06, class changes 0)
+readout scale k=0  max|W_out| 2.172 -> 2.172  timing median 500.5 us/window
+exported C:\Users\arao\source\refit-runs\esn-leak\artifacts\esn
+rho achieved 1.000  ||W_res||_2 1.990  leak 0.03125
+linear probes (val acc): t=32 0.7569  t=64 0.8225  t=96 0.8279  t=128 0.8519
+||dx[T]/dx[t]||_2 median: t=0 1.3e+00  t=32 1.3e+00  t=64 1.2e+00  t=96 1.2e+00  t=127 1.0e+00
+ESP: max ||x_a[T] - x_b[T]|| 2.1e+00, first t with max < 1e-6: None
+diagnostics -> C:\Users\arao\source\refit-runs\esn-leak\results\esn\diagnostics.json and C:\Users\arao\source\refit-runs\esn-leak\results\esn\figures

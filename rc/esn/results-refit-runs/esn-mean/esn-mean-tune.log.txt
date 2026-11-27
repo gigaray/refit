@@ -1,0 +1,23 @@
+leak 1 rho 0.5 sigma_in 0.1: best lambda 1e-06  val acc 0.8233  F1 0.8152  max|W_out| 224.19  (0.5 s)
+leak 1 rho 0.5 sigma_in 0.3: best lambda 1e-04  val acc 0.8410  F1 0.8333  max|W_out| 17.09  (0.6 s)
+leak 1 rho 0.5 sigma_in 0.5: best lambda 1e-04  val acc 0.8588  F1 0.8546  max|W_out| 5.79  (0.5 s)
+leak 1 rho 0.5 sigma_in 1: best lambda 1e+02  val acc 0.8719  F1 0.8680  max|W_out| 0.38  (0.5 s)
+leak 1 rho 0.7 sigma_in 0.1: best lambda 1e-04  val acc 0.8171  F1 0.8123  max|W_out| 137.99  (0.5 s)
+leak 1 rho 0.7 sigma_in 0.3: best lambda 1e-03  val acc 0.8495  F1 0.8467  max|W_out| 10.70  (0.5 s)
+leak 1 rho 0.7 sigma_in 0.5: best lambda 1e-04  val acc 0.8657  F1 0.8631  max|W_out| 4.29  (0.5 s)
+leak 1 rho 0.7 sigma_in 1: best lambda 1e+02  val acc 0.8773  F1 0.8737  max|W_out| 0.36  (0.5 s)
+leak 1 rho 0.9 sigma_in 0.1: best lambda 1e-03  val acc 0.8310  F1 0.8272  max|W_out| 47.95  (0.5 s)
+leak 1 rho 0.9 sigma_in 0.3: best lambda 1e+00  val acc 0.8488  F1 0.8458  max|W_out| 2.55  (0.5 s)
+leak 1 rho 0.9 sigma_in 0.5: best lambda 1e+01  val acc 0.8727  F1 0.8692  max|W_out| 0.98  (0.5 s)
+leak 1 rho 0.9 sigma_in 1: best lambda 1e+01  val acc 0.8858  F1 0.8828  max|W_out| 1.35  (0.5 s)
+leak 1 rho 1 sigma_in 0.1: best lambda 1e-02  val acc 0.8272  F1 0.8238  max|W_out| 26.66  (0.5 s)
+leak 1 rho 1 sigma_in 0.3: best lambda 1e+00  val acc 0.8495  F1 0.8454  max|W_out| 2.56  (0.5 s)
+leak 1 rho 1 sigma_in 0.5: best lambda 1e+01  val acc 0.8673  F1 0.8633  max|W_out| 0.91  (0.5 s)
+leak 1 rho 1 sigma_in 1: best lambda 1e+01  val acc 0.8873  F1 0.8841  max|W_out| 1.32  (0.5 s)
+leak 1 rho 1.1 sigma_in 0.1: best lambda 1e-04  val acc 0.8256  F1 0.8218  max|W_out| 29.05  (0.5 s)
+leak 1 rho 1.1 sigma_in 0.3: best lambda 1e+00  val acc 0.8503  F1 0.8447  max|W_out| 2.63  (0.5 s)
+leak 1 rho 1.1 sigma_in 0.5: best lambda 1e+01  val acc 0.8588  F1 0.8544  max|W_out| 0.85  (0.5 s)
+leak 1 rho 1.1 sigma_in 1: best lambda 1e+01  val acc 0.8866  F1 0.8834  max|W_out| 1.26  (0.5 s)
+[mean] selected leak 1 readout mean rho 1 sigma_in 1 lambda 1e+01: val acc 0.8873 macro-F1 0.8841  max|W_out| 1.324  grid 10 s
+val per-class F1: WALKING 0.89  WALKING_ 0.88  WALKING_ 0.84  SITTING 0.84  STANDING 0.85  LAYING 1.00
+NOTE: selected value on the grid edge for sigma_in
