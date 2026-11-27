@@ -426,6 +426,62 @@ Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RN
 - **Pending in v1.0:** the ESN's fixed-point test check, a like-for-like CPU latency, and every FPGA number.
 - **In principle only:** the ESN's possible hardware advantages (sparse or constant W_res, readout-only retraining) are set for v1.1 testing.
 
+## From the laptop to the FPGA: what the steps are (2026-11-26)
+
+### Why the FPGA needs extra steps
+
+On the laptop the ESN computes in **floating point** (float32/float64). Each number carries its own exponent, so it is precise over a huge range.
+
+On the FPGA, floating point is expensive: many logic blocks and slow operations. So the team chose **fixed point** (spec §5). Every number is a 16-bit integer with an agreed binary point, e.g. `ap_fixed<16,2>`: 2 integer bits and 14 fraction bits. Fixed point is cheap and fast in hardware, but it **rounds every value** to a fixed grid. A weight of 0.123456789 becomes the nearest multiple of 2⁻¹⁴.
+
+So for the FPGA the question is: **after all that rounding, does the model still give the same answers?** And then: does the real chip compute exactly what we predicted?
+
+### The path
+
+```
+ LAPTOP (Python)                                   FPGA side (HLS, KR260 board)
+ ─────────────────────────────────────────         ──────────────────────────────────────
+ 1 Train in float  ──▶ 2 Simulate the FPGA's  ──▶ 3 Export  ──▶ 4 HLS C++ ──▶ 5 Synthesize ──▶ 6 Run on
+   (test acc)          fixed-point arithmetic      weights +     code must     to a circuit     the board,
+                       in Python, bit for bit      expected      match the     (latency,        compare,
+                       ("will it still work?")     outputs       expected      resources)       measure
+                                                   (golden)      outputs
+                                                                 exactly
+```
+
+**Table 21.** Each step, what it answers, and its status for the leaky ESN (a = 1/32 and 1/64).
+
+| Step | What happens | Question it answers | Status (2026-11-26) |
+|---|---|---|---|
+| 1. Float model | `esn.py tune` / `final`: train, then test once | How accurate is the model? | **Done**: test 0.815 (1/32), 0.791 (1/64); Table 14 |
+| 2. Fixed-point simulation | `python/fixedpoint.py` repeats the FPGA's exact integer arithmetic in Python: rounding, the tanh table, the leak shift | Does rounding change the answers? (spec §6: ≥ 99% the same class, ≤ 1 pt accuracy lost) | **Done**: val (`esn.py fxval`, Table 13) and test (`fixedpoint.py` sweep, config `rec` = the spec §5 types): 1/64 99.93%, 1/32 99.97% the same class, 0.00 pts lost. Committed by Ronnie as `results/numerics/quant_esn_a1-32.md` and `quant_esn_a1-64.md` (identical to our laptop run) |
+| 3. Export | `final` writes `artifacts/esn/a1-32/` and `a1-64/`: `weights_fixed.h` (weights already rounded, plus `REFIT_LEAK_SHIFT`) and the golden vectors (64 test windows with the exact expected outputs) | What exactly must the FPGA load, and what must it output? | **Done**: merged in PR #10 |
+| 4. HLS C++ | the FPGA design written in C++ with `ap_fixed` types; C simulation on the golden windows | Does the design compute bit for bit what step 2 predicts? | **Done** (Ronnie, 2026-11-26, top-level IP `esn_accelerator`): C simulation bit-exact against `golden/fixed/` on all 6 stages for both ESNs; 64 / 64 classes. `results/reports/top/summary.md` |
+| 5. Synthesis | Vitis HLS turns the C++ into a circuit; RTL co-simulation | How many clock cycles? How many LUTs, DSPs, BRAMs? Does the RTL still match? | **Done** (Ronnie, HLS estimates, not post-implementation): C/RTL co-simulation PASS, bit-exact, for both ESNs. Table 22 |
+| 6. On the board | KR260: the Arm core normalizes the input and sends it to the FPGA, then reads back the class | Same answers as the golden vectors? Latency, power, energy per window? | **To do for the ESNs.** The RNN on the board: 278.8–279.0 µs kernel time at 100 MHz (`results/reports/top/summary.md`). Table 18 lists what to measure |
+
+**Table 22.** Top-level IP (`esn_accelerator`), Vitis HLS 2026.1, xck26, 100 MHz target, 64 golden windows. From Ronnie's `results/reports/top/summary.md` (HLS estimates and co-simulation; not post-implementation, not on the board).
+
+| | RNN | ESN a = 1/32 | ESN a = 1/64 |
+|---|---|---|---|
+| Model dir; leak shift k | `artifacts/rnn`; 0 | `artifacts/esn/a1-32`; 5 | `artifacts/esn/a1-64`; 6 |
+| C sim and C/RTL co-sim, bit-exact vs. `golden/fixed/` | 6/6, PASS | 6/6, PASS | 6/6, PASS |
+| Same class, 64 windows | 64 / 64 | 64 / 64 | 64 / 64 |
+| max \|dz\| vs. float golden (limit 2e-2) | 2.9e-3 | 1.8e-3 | 3.5e-4 |
+| Co-sim latency per window | 27,862 cycles = 278.6 µs | 27,862 = 278.6 µs | 27,862 = 278.6 µs |
+| Estimated Fmax | 137 MHz | 137 MHz | 137 MHz |
+| DSP / FF / LUT / BRAM_18K | 79 / 8,824 / 7,622 / 9 | 79 / 9,710 / 8,371 / 9 | 79 / 9,540 / 8,222 / 15 |
+
+- **The leak costs no clock cycles:** all three models have the same latency. Only the compiled-in weight ROMs differ, which is why FF, LUT and BRAM move a little between models.
+- All three use under 7% of any K26 resource (1,248 DSP, 234,240 FF, 117,120 LUT, 288 BRAM_18K).
+- Per window: about 279 µs on the FPGA (estimate) vs. about 500 µs in NumPy on the laptop (Table 15). The FPGA number is the design at 100 MHz, not yet measured on the board for the ESNs.
+
+### What the laptop checks were for
+
+- `esn.py fxval` and the `fixedpoint.py` sweep are step 2: a rehearsal of the FPGA's arithmetic on the laptop. They showed the fixed-point version keeps the float accuracy, so the model is worth building in hardware.
+- The **golden vectors** from step 3 are the answer key. In step 4 the FPGA design must reproduce them **exactly**, bit for bit (spec §6). If it doesn't, the bug is in the HLS code, not in the model, because step 2 already showed what correct looks like.
+- At the end, three accuracies are compared: **float on the laptop, the fixed-point simulation, and the board**. The board's timing and resources are compared against the RNN's.
+
 ## Later: low-cost improvements, after the first full round (2026-11-26)
 
 Untested ideas, kept for the round after the first full pass (val pick → test → export → FPGA). Ranked by expected payoff for the cost. Seed spread was moved into the `leakx` round.
