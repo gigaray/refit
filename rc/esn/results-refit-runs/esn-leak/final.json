@@ -439,5 +439,5 @@
       "blas_threads_limit": 1
     }
   },
-  "export_dir": "C:\\Users\\arao\\source\\refit-runs\\esn-leak\\artifacts\\esn"
+  "export_dir": "../refit-runs/esn-leak/artifacts/esn"
 }

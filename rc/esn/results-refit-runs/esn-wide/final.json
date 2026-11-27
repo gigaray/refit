@@ -335,5 +335,5 @@
       "blas_threads_limit": 1
     }
   },
-  "export_dir": "C:\\Users\\arao\\source\\refit-runs\\esn-wide\\artifacts\\esn"
+  "export_dir": "../refit-runs/esn-wide/artifacts/esn"
 }

@@ -49,6 +49,7 @@ import argparse
 import csv
 import itertools
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -246,6 +247,12 @@ def _plt():
     return plt
 
 
+def _rel(path: Path) -> str:
+    """A path as recorded in JSON and printed: relative to the repo root, forward slashes (no user directories).
+    main() has already checked that --out is on the repo's drive, so relpath cannot fail."""
+    return Path(os.path.relpath(path, REPO_ROOT)).as_posix()
+
+
 def _paths(out_root: Path) -> dict[str, Path]:
     results = out_root / "results" / "esn"
     return {"results": results, "figures": results / "figures", "build": out_root / "build" / "esn",
@@ -261,7 +268,7 @@ def _load_selection(p: dict) -> tuple[dict, dict, dict]:
     sel = {"leak": 1.0, "readout": "last", **summary["selected"]}
     sel["readout"] = READOUT_LEGACY.get(sel["readout"], sel["readout"])
     if sel["readout"] not in READOUTS:
-        raise SystemExit(f"{p['results'] / 'tune.json'}: unknown readout {sel['readout']!r}")
+        raise SystemExit(f"{_rel(p['results'] / 'tune.json')}: unknown readout {sel['readout']!r}")
     with np.load(p["build"] / "reservoir.npz") as z:
         res = {k: z[k] for k in ("W_in", "W_res", "b_res")}
     return summary, sel, res
@@ -454,7 +461,7 @@ def diag(out_root: Path) -> dict:
     out = diagnostics(arrays, W_out, fit, val, sel, p)
     (p["results"] / "diagnostics.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     _print_diag(out)
-    print(f"diagnostics -> {p['results'] / 'diagnostics.json'} and {p['figures']}")
+    print(f"diagnostics -> {_rel(p['results'] / 'diagnostics.json')} and {_rel(p['figures'])}")
     return out
 
 
@@ -531,7 +538,7 @@ def fxval(out_root: Path) -> dict:
                                                                                m_fx["per_class_f1"])))
     print(f"overflows {out['overflows']}  inputs clipped {out['inputs_clipped']}  "
           f"weights clipped {sum(clipped.values())}  ({out['time_s']:.0f} s)")
-    print(f"-> {p['results'] / 'fxval.json'}")
+    print(f"-> {_rel(p['results'] / 'fxval.json')}")
     return out
 
 
@@ -543,7 +550,7 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
     p = _paths(out_root)
     out = p["results"] / "final.json"
     if out.exists() and not force:
-        raise SystemExit(f"{out} exists: the test set was already evaluated. Use --force to redo it.")
+        raise SystemExit(f"{_rel(out)} exists: the test set was already evaluated. Use --force to redo it.")
     summary, sel, res = _load_selection(p)
     if sel["readout"] != "last":
         raise SystemExit(f"final/export supports only the x[T] readout ('last'); this run selected readout "
@@ -600,8 +607,11 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
 
     d = export.export_model("esn", arrays_hw, test.X, out_root=p["artifacts"], leak=leak)
     reservoir_meta = json.loads((p["build"] / "reservoir.json").read_text(encoding="utf-8"))
-    (d / "reservoir.json").write_text(json.dumps({**reservoir_meta, "readout_scale_k": k}, indent=2) + "\n",
-                                      encoding="utf-8")
+    # tune-time reservoir.json files written before 2026-11-25 say "final"; the export always uses the current name
+    readout_name = READOUT_LEGACY.get(reservoir_meta["readout"], reservoir_meta["readout"])
+    (d / "reservoir.json").write_text(
+        json.dumps({**reservoir_meta, "readout": readout_name, "readout_scale_k": k}, indent=2) + "\n",
+        encoding="utf-8")
 
     timing = metrics.time_per_window(lambda u: metrics.forward_window(*roles32, u, leak=leak),
                                      test.X[:timing_windows])
@@ -627,7 +637,7 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
                                      "whole-split max reported only"},
         "reservoir_regenerates_identically": regen_identical,
         "timing_forward_window": timing,
-        "export_dir": str(d),
+        "export_dir": _rel(d),
         "environment": _environment(threads),
     }
     p["results"].mkdir(parents=True, exist_ok=True)
@@ -639,12 +649,12 @@ def final(out_root: Path, force: bool, timing_windows: int, threads: int | None)
           f"{parity['golden_max_abs_logit_diff']:.1e}, class changes 0)")
     print(f"readout scale k={k}  max|W_out| {result['readout']['max_abs_W_out_unscaled']:.3f} -> "
           f"{result['readout']['max_abs_W_out_exported']:.3f}  timing median {timing['median']:.1f} us/window")
-    print(f"exported {d}")
+    print(f"exported {_rel(d)}")
 
     diag_out = diagnostics(arrays_hw, W_out, fit, val, sel, p)
     (p["results"] / "diagnostics.json").write_text(json.dumps(diag_out, indent=2) + "\n", encoding="utf-8")
     _print_diag(diag_out)
-    print(f"diagnostics -> {p['results'] / 'diagnostics.json'} and {p['figures']}")
+    print(f"diagnostics -> {_rel(p['results'] / 'diagnostics.json')} and {_rel(p['figures'])}")
     return result
 
 
@@ -820,7 +830,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["tune", "diag", "fxval", "final"])
     ap.add_argument("--out", type=Path, required=True,
-                    help="write results/, build/ and artifacts/ under this directory (must be outside the repo)")
+                    help="write results/, build/ and artifacts/ under this directory (must be outside the repo "
+                         "and on the same drive)")
     ap.add_argument("--experiment", choices=sorted(EXPERIMENTS), default="A", help="tune: which grid (default A)")
     ap.add_argument("--seed", type=int, default=SEED, help="tune: reservoir seed (default 0)")
     ap.add_argument("--threads", type=int, default=None, help="BLAS threads (default: the library's choice)")
@@ -830,6 +841,11 @@ def main() -> None:
     out_root = args.out.resolve()
     if out_root.is_relative_to(REPO_ROOT):
         raise SystemExit(f"--out {out_root} is inside the repo; use e.g. ..\\refit-runs\\esn-A")
+    try:
+        os.path.relpath(out_root, REPO_ROOT)
+    except ValueError:  # Windows: a different drive has no path relative to the repo
+        raise SystemExit(f"--out {out_root} is not on the same drive as the repo ({REPO_ROOT}); paths are "
+                         f"recorded relative to the repo root, so use e.g. ..\\refit-runs\\esn-A") from None
     limit = threadpool_limits(limits=args.threads, user_api="blas") if args.threads else None
     try:
         if args.stage == "tune":
