@@ -71,7 +71,7 @@ ssh ubuntu@kr260.local
 # Run tests
 sudo ./test_accel_arm 0xA0000000          # Synthetic test
 sudo ./test_accel_arm 0xA0000000 benchmark 1000   # Benchmark
-sudo ./test_accel_arm 0xA0000000 golden ../artifacts/esn/golden  # Golden vectors
+sudo ./test_accel_arm 0xA0000000 golden ../artifacts/esn/a1-64/golden  # Golden vectors (placeholder; board/board_golden.py does this check today)
 ```
 
 **Note:** Replace `0xA0000000` with the actual base address from Vivado's Address Editor.

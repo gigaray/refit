@@ -156,7 +156,7 @@ Host driver (in `host/`) will:
 ```bash
 cd hls/top
 vitis-run --mode hls --tcl run_golden.tcl                     # RNN weights, csim + csynth
-REFIT_MODEL_DIR=E:/Projects/refit/artifacts/esn vitis-run ...  # ESN, once exported
+REFIT_MODEL_DIR=E:/Projects/refit/artifacts/esn/a1-64 vitis-run ...  # ESN a = 1/64 (or esn/a1-32)
 ```
 
 `golden_tb.cpp` checks on the 64 golden windows, bit-exact against `artifacts/<model>/golden/fixed/`:
@@ -181,7 +181,7 @@ g++ -std=c++11 -DUSE_PLACEHOLDER_WEIGHTS \
     esn_top.cpp ../readout/readout_kernel.cpp esn_top_test.cpp -o esn_top_test
 
 ./esn_top_test
-./esn_top_test --golden  # When golden vectors available
+./esn_top_test --golden  # placeholder; the golden check is golden_tb.cpp (above)
 ```
 
 ### HLS C Simulation
@@ -226,8 +226,8 @@ Actual performance depends on:
 
 Blocked on:
 - [ ] Abhijit: `hls/reservoir/reservoir_kernel.cpp`
-- [ ] Ronnie: `hls/readout/readout_kernel.cpp`
-- [ ] Either: `artifacts/esn/weights.h` (generated from trained model)
-- [ ] Either: `artifacts/esn/golden/` test vectors
+- [x] Ronnie: `hls/readout/readout_kernel.cpp`
+- [x] Either: ESN weights (`artifacts/esn/a1-32/`, `artifacts/esn/a1-64/`: `weights_fixed.h`, `weights.h`)
+- [x] Either: ESN golden test vectors (`artifacts/esn/a1-32/golden/`, `artifacts/esn/a1-64/golden/`)
 
 Once dependencies are ready, replace stubs and re-synthesize.

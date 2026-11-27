@@ -249,7 +249,7 @@ sudo ./test_accel_arm 0xA0000000
 
 ```bash
 # Validate against Python reference
-sudo ./test_accel_arm 0xA0000000 golden ../artifacts/esn/golden
+sudo ./test_accel_arm 0xA0000000 golden ../artifacts/esn/a1-64/golden
 
 # Compares:
 # - State after step 1
@@ -390,7 +390,7 @@ Actual speedup depends on:
 ```bash
 # Test on first N golden vectors
 for i in {0..63}; do
-    sudo ./test_accel_arm 0xA0000000 golden ../artifacts/esn/golden/window_$i
+    sudo ./test_accel_arm 0xA0000000 golden ../artifacts/esn/a1-64/golden/window_$i
 done
 
 # Count matches

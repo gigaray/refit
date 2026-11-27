@@ -59,13 +59,14 @@ test: x86
 	@echo "=== Running RC-ARM tests ==="
 	./$(TARGET_X86)
 	@echo ""
-	@echo "=== Running benchmark (1000 iterations) ==="
-	./$(TARGET_X86) benchmark 1000
+	@echo "=== Running benchmark (1000 runs, $(MODEL)) ==="
+	./$(TARGET_X86) benchmark $(MODEL) 1000
 
-# Test with golden vectors (when available)
+# Test with golden vectors: make test-golden [MODEL=../artifacts/esn/a1-32 | ../artifacts/rnn]
+MODEL ?= ../artifacts/esn/a1-64
 .PHONY: test-golden
 test-golden: x86
-	./$(TARGET_X86) golden ../artifacts/esn/golden
+	./$(TARGET_X86) golden $(MODEL)
 
 # Clean build artifacts
 .PHONY: clean
@@ -84,7 +85,7 @@ help:
 	@echo "  debug        - Build x86 with debug symbols"
 	@echo "  arm          - Cross-compile for ARM (KR260)"
 	@echo "  test         - Run placeholder tests and benchmark"
-	@echo "  test-golden  - Test against golden vectors (requires trained model)"
+	@echo "  test-golden  - Test against golden vectors (MODEL=../artifacts/esn/a1-64 default)"
 	@echo "  clean        - Remove build artifacts"
 	@echo ""
 	@echo "Usage:"

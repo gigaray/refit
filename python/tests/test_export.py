@@ -148,12 +148,14 @@ def test_header_compiles_and_matches_in_cpp(exported, tmp_path):
 
 ARM_DUMP = r"""
 #include <cstdio>
+#include <cstddef>
 #include "esn_arm.h"
 int main(int argc, char **argv) {
     static esn_weights_t w;
     if (load_weights_binary(&w, argv[1]) != 0) return 1;
-    const float *p = &w.W_in[0][0];  // struct fields are contiguous float arrays, in file order
-    for (size_t i = 0; i < sizeof(w) / sizeof(float); ++i) std::printf("%a\n", (double)p[i]);
+    const float *p = &w.W_in[0][0];  // the five arrays are contiguous floats, in file order, before leak
+    for (size_t i = 0; i < offsetof(esn_weights_t, leak) / sizeof(float); ++i) std::printf("%a\n", (double)p[i]);
+    std::printf("%a\n", (double)w.leak);  // not in weights.bin: the loader sets 1
     return 0;
 }
 """
@@ -173,7 +175,46 @@ def test_arm_loader_reads_bin(exported, tmp_path):
                          text=True).stdout.split()
     got = np.array([float.fromhex(s) for s in out], dtype=np.float32)
     want = np.concatenate([a.ravel() for a in export.as_roles(model, arrays)])
-    np.testing.assert_array_equal(got, want)
+    np.testing.assert_array_equal(got[:-1], want)
+    assert got[-1] == 1.0
+
+
+def _arm_golden_exe(tmp_path):
+    """Build arm/test_esn_arm.cpp + esn_arm.cpp with g++ (x86) as in arm/Makefile."""
+    arm = data.REPO_ROOT / "arm"
+    exe = tmp_path / "test_esn_arm_x86.exe"
+    subprocess.run(["g++", "-std=c++11", "-O2", "-I", str(arm), str(arm / "esn_arm.cpp"),
+                    str(arm / "test_esn_arm.cpp"), "-o", str(exe), "-lm"], check=True, capture_output=True)
+    return exe
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not on PATH")
+@pytest.mark.parametrize("model_id", ["rnn", "esn/a1-32", "esn/a1-64"])
+def test_arm_golden_passes_on_committed_models(model_id, tmp_path):
+    """RC-ARM float32 (leak from golden/manifest.json) matches each committed model's golden windows."""
+    d = export.model_dir(model_id)
+    if not (d / "weights.bin").is_file():
+        pytest.skip(f"{d} not exported")
+    r = subprocess.run([str(_arm_golden_exe(tmp_path)), "golden", str(d)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Class agreement: 64 / 64" in r.stdout and "PASS" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not on PATH")
+def test_arm_golden_fails_if_the_leak_is_ignored(tmp_path):
+    """The leak really comes from the manifest: ESN a = 1/32 run as non-leaky (manifest leak 1) must FAIL."""
+    src = export.model_dir("esn/a1-32")
+    if not (src / "weights.bin").is_file():
+        pytest.skip(f"{src} not exported")
+    d = tmp_path / "a1-32_as_nonleaky"
+    shutil.copytree(src / "golden", d / "golden")
+    shutil.copy(src / "weights.bin", d / "weights.bin")
+    m = d / "golden" / "manifest.json"
+    text = m.read_text(encoding="utf-8")
+    assert '"leak": 0.03125,' in text
+    m.write_text(text.replace('"leak": 0.03125,', '"leak": 1.0,'), encoding="utf-8")
+    r = subprocess.run([str(_arm_golden_exe(tmp_path)), "golden", str(d)], capture_output=True, text=True)
+    assert r.returncode == 1 and "FAIL" in r.stdout, r.stdout + r.stderr
 
 
 def test_fixed_header_is_rounded_weights(exported):

@@ -101,7 +101,7 @@ int test_golden(esn_accel_t* accel, const char* golden_dir) {
     printf("Golden directory: %s\n", golden_dir);
 
     printf("TODO: Load golden vectors and compare results\n");
-    printf("Waiting for artifacts/esn/golden/ to be generated\n\n");
+    printf("Until then: board/board_golden.py runs this check on the board (see board/README.md)\n\n");
 
     return -1;
 }
@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
         int n_iter = argc > 3 ? atoi(argv[3]) : 1000;
         result = benchmark(&accel, n_iter);
     } else if (argc > 2 && strcmp(argv[2], "golden") == 0) {
-        const char* golden_dir = argc > 3 ? argv[3] : "../artifacts/esn/golden";
+        const char* golden_dir = argc > 3 ? argv[3] : "../artifacts/esn/a1-64/golden";
         result = test_golden(&accel, golden_dir);
     } else {
         result = test_synthetic(&accel);

@@ -41,8 +41,8 @@ int test_simple() {
 int test_golden() {
     printf("=== ESN Top-Level Golden Vector Test ===\n");
 
-    printf("Golden vectors not yet available\n");
-    printf("Waiting for artifacts/esn/golden/ to be generated\n");
+    printf("Not implemented here: the bit-exact golden check is golden_tb.cpp (run_golden.tcl),\n");
+    printf("with REFIT_MODEL_DIR=<repo>/artifacts/esn/a1-64 (or esn/a1-32, rnn)\n");
     printf("This test will validate:\n");
     printf("  - State after step 1 matches golden\n");
     printf("  - Final state matches golden\n");

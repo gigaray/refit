@@ -31,8 +31,11 @@ void esn_step(esn_state_t* state, const float u[N_IN], const esn_weights_t* weig
             acc += weights->W_in[i][j] * u[j];
         }
 
-        // Apply tanh activation
-        x_new[i] = state->x[i] + a * (tanhf(acc) - state->x[i]);
+        // Apply tanh activation, then the leak blend (spec section 2): x = x + a·(y - x).
+        // a = 1 (RNN, non-leaky ESN) keeps the plain update x = y exactly.
+        float y = tanhf(acc);
+        float a = weights->leak;
+        x_new[i] = (a == 1.0f) ? y : state->x[i] + a * (y - state->x[i]);
     }
 
     // Update state
@@ -114,6 +117,34 @@ int load_weights_binary(esn_weights_t* weights, const char* path) {
         return -1;
     }
 
+    // weights.bin holds only the five arrays (spec section 4); the leak comes from the manifest
+    weights->leak = 1.0f;
+    return 0;
+}
+
+int load_leak_from_manifest(esn_weights_t* weights, const char* manifest_path) {
+    FILE* f = fopen(manifest_path, "r");
+    if (!f) {
+        fprintf(stderr, "Failed to open manifest: %s\n", manifest_path);
+        return -1;
+    }
+
+    // Look for the top-level line  "leak": <value>,  (absent means non-leaky)
+    float leak = 1.0f;
+    char line[1024];
+    while (fgets(line, sizeof(line), f)) {
+        const char* p = strstr(line, "\"leak\":");
+        if (p && sscanf(p + 7, " %f", &leak) == 1) {
+            break;
+        }
+    }
+    fclose(f);
+
+    if (!(leak > 0.0f && leak <= 1.0f)) {
+        fprintf(stderr, "Invalid leak %g in %s\n", leak, manifest_path);
+        return -1;
+    }
+    weights->leak = leak;
     return 0;
 }
 

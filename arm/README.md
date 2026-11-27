@@ -48,8 +48,9 @@ make arm
 # Run tests
 make test
 
-# Test against golden vectors (requires trained model)
+# Test against golden vectors (default MODEL=../artifacts/esn/a1-64; also ../artifacts/esn/a1-32, ../artifacts/rnn)
 make test-golden
+make test-golden MODEL=../artifacts/esn/a1-32
 
 # Clean
 make clean
@@ -71,11 +72,14 @@ test_esn_arm.exe
 # Placeholder test (works without trained model)
 ./test_esn_arm_x86
 
-# Golden vector test (requires artifacts/esn/golden/)
-./test_esn_arm_x86 golden ../artifacts/esn/golden
+# Golden vector test: model dir = artifacts/<model> (weights.bin + golden/); leak rate from golden/manifest.json
+./test_esn_arm_x86 golden ../artifacts/esn/a1-64     # ESN a = 1/64 (headline)
+./test_esn_arm_x86 golden ../artifacts/esn/a1-32     # ESN a = 1/32
+./test_esn_arm_x86 golden ../artifacts/rnn           # RNN (same equations, a = 1)
+# -> class agreement 64 / 64, max |z - z_ref| <= 1e-4, PASS (exit 0)
 
-# Performance benchmark
-./test_esn_arm_x86 benchmark 1000
+# Performance benchmark: real weights, cycles through the 64 golden windows, median per window
+./test_esn_arm_x86 benchmark ../artifacts/esn/a1-64 1000
 ```
 
 ### API Example
@@ -85,7 +89,8 @@ test_esn_arm.exe
 
 // Load model
 esn_weights_t weights;
-load_weights_binary(&weights, "artifacts/esn/weights.bin");
+load_weights_binary(&weights, "artifacts/esn/a1-64/weights.bin");               // sets leak = 1
+load_leak_from_manifest(&weights, "artifacts/esn/a1-64/golden/manifest.json");   // leak = 1/64
 
 norm_params_t norm;
 load_norm_params(&norm, "artifacts/norm.json");
@@ -121,12 +126,12 @@ Benchmark results will be recorded in `results/reports/` for comparison with RC-
 - Performance benchmarking
 - Cross-compilation support
 
-❌ **Waiting on dependencies:**
-- Trained ESN weights (from Abhijit's python/esn.py)
-- Golden test vectors (artifacts/esn/golden/)
-- Weight loading from generated headers
+✅ **Validated (2026-11-27, g++ on x86):** golden test PASS for ESN a = 1/64 and 1/32 and the RNN
+(64 / 64 classes, max |z - z_ref| 3.6e-7, 1.3e-6, 2.9e-6).
 
-The implementation is **functionally complete** but cannot be validated until weights and golden vectors are available.
+❌ **Not done yet:**
+- Weight loading from generated headers (`load_weights_header`)
+- On-board (A53) golden run and benchmark
 
 ## Testing Strategy
 
@@ -148,7 +153,8 @@ scp -r ../artifacts ubuntu@kr260.local:~/
 
 # SSH to board and run
 ssh ubuntu@kr260.local
-./test_esn_arm_arm benchmark 1000
+./test_esn_arm_arm golden artifacts/esn/a1-64
+./test_esn_arm_arm benchmark artifacts/esn/a1-64 1000
 ```
 
 ## Integration with DC Comparison
