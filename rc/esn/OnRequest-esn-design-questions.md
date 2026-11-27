@@ -135,7 +135,351 @@ Started 2026-11-23. Status: Q1–Q6 decided. Next: check whether Ronnie or Tamji
   - The leaky update in float32 is `(1−a)·x + a·tanh(…)`.
   - The mean readout averages x[1..T].
   - The linear probes stay on x[t] for every variant.
-  - `final` refuses any model other than leak 1 with the x[T] readout until `export.py` / `fixedpoint.py` support it.
+  - `final` refuses any model other than leak 1 with the x[T] readout. (Out of date since 53a62ad: export, metrics and fixedpoint support `leak=`, so `final` needs only `esn.py` changes for leak. Noted by Ronnie, 2026-11-26.)
+
+## Q8 results: the four val-only runs (2026-11-25)
+
+All runs were on the user's laptop (Intel Meteor Lake, Windows). Logs are `refit-runs\esn-{A,leak,mean,wide}-{tune,diag}.log`. The test set was not used.
+
+**Table 1.** Q8 val-only runs: the four ESN variants against the RNN and the logistic baseline.
+
+| Run | What changed vs. run A | Leak a | Readout | Best val acc | Val macro-F1 | Val F1 WALK / UP / DOWN | Val F1 SIT / STAND / LAY | Grid time |
+|---|---|---|---|---|---|---|---|---|
+| ESN A | nothing (spec as written) | 1 | x[128] | 0.637 | 0.609 | 0.42 / 0.39 / 0.36 | 0.79 / 0.71 / 0.98 | 14 s |
+| ESN wide | ρ up to 2, σ_in up to 1.9, λ up to 1e4 | 1 | x[128] | 0.646 | 0.618 | 0.46 / 0.43 / 0.34 | 0.77 / 0.73 / 0.98 | 13 s |
+| ESN leak | a ∈ {1, ½, ¼, ⅛, 1/16, 1/32} | 1/32 | x[128] | 0.852 | 0.848 | 0.79 / 0.79 / 0.83 | 0.85 / 0.83 / 1.00 | 88 s |
+| ESN mean | readout on the average state | 1 | mean x[1..128] | **0.887** | **0.884** | 0.89 / 0.88 / 0.84 | 0.84 / 0.85 / 1.00 | 10 s |
+| RNN, user's laptop (`refit-runs\ronnie-rnn-A`) | all weights trained (`python/rnn.py`) | n/a | h[128] | 0.947 | 0.946 | 0.96 / 0.97 / 0.95 | 0.90 / 0.89 / 1.00 | 1,640 s (test 0.871 / 0.868) |
+| RNN, Ronnie's machine (AMD Zen 5) | same | n/a | h[128] | 0.935 | | | | (test 0.857 / 0.855) |
+| Ronnie's logistic baseline | | | | 0.881 | | | | |
+
+Selected settings:
+- A: ρ 1, σ_in 1, λ 1e2, max |W_out| 0.19.
+- wide: ρ 1.3, σ_in 1, λ 1e2, max |W_out| 0.16.
+- leak: a 1/32, ρ 1, σ_in 0.5, λ 1, max |W_out| 2.17.
+- mean: ρ 1, σ_in 1, λ 10, max |W_out| 1.32. This is the same reservoir as A; only the readout differs.
+
+Best val accuracy per leak rate: a = 1: 0.637, ½: 0.674, ¼: 0.719, ⅛: 0.760, 1/16: 0.816, 1/32: 0.852.
+
+### Diagnostics
+
+**Table 2.** Diagnostics for each reservoir (mean shares A's reservoir).
+
+| | A (and mean, same reservoir) | wide (ρ 1.3) | leak (a 1/32) |
+|---|---|---|---|
+| ρ achieved, ‖W_res‖₂ | 1.000, 1.990 | 1.300, 2.588 | 1.000, 1.990 |
+| Linear probe val acc at t = 32 / 64 / 96 / 128 | 0.642 / 0.637 / 0.668 / 0.637 | 0.644 / 0.644 / 0.668 / 0.646 | 0.757 / 0.823 / 0.828 / 0.852 |
+| ‖∂x[T]/∂x[t]‖ median at t = 0 / 32 / 64 / 96 / 127 | 7.5e-19 / 5.3e-14 / 3.2e-09 / 1.3e-04 / 1.7 | 2.8e-07 / 2.6e-05 / 1.7e-03 / 7.5e-02 / 2.1 | 1.3 / 1.3 / 1.2 / 1.2 / 1.0 |
+| ESP: max ‖x_a[T] − x_b[T]‖ from two random x[0] | 4.1e-10 (below 1e-6 from t = 86) | 6.4e-02 (never) | 2.1 (never) |
+
+### What the numbers say
+
+1. **Run A has a short memory, which confirms the hypothesis.**
+   - The Jacobian shrinks about 0.74× per step (0.74³¹ ≈ 1e-4, matching t = 96), so x[128] depends on only the last 10–15 samples (about 0.25 s at 50 Hz), well short of a walking stride (about 50 samples).
+   - Every probe scores about 0.64: no single snapshot holds more than that.
+   - Posture classes survive because gravity's direction in total_acc shows in any snapshot. The three walking classes need the stride shape, so they collapse to about 0.4 F1.
+2. **wide: tuning ρ and σ_in can't fix it.**
+   - Larger ρ lengthens memory a little (t = 96 Jacobian 7.5e-2 against 1.3e-4), but the echo state property already fails at ρ 1.3, and accuracy doesn't improve.
+   - At ρ 2, accuracy drops to 0.52–0.64.
+3. **leak: the user's hypothesis holds.**
+   - Every halving of a helps. At a = 1/32 the time constant is about 32 steps, and a sample 50 steps back still has about 20% weight, so x[128] spans a few strides.
+   - Probes rise with t (evidence accumulates).
+   - The Jacobian is about 1 at every t: nothing fades within the window. The echo state property isn't reached in 128 steps, which is harmless for accuracy because x[0] = 0 always, but rounding errors won't fade either.
+   - a = 1/32 is at the grid edge.
+   - W_out grows as a shrinks, because the states vary less. The worst cell goes 12.5 → 22.5 → 34 → 50 → 85 → 123.
+4. **mean: the biggest gain, from the readout alone.**
+   - The same reservoir as A goes from 0.637 to 0.887.
+   - Each state still remembers about 15 steps, but the average over 128 steps summarizes which short patterns occurred across the whole window, whatever the stride phase.
+   - σ_in = 1 is at the grid edge.
+   - The mean run's diag is identical to A's, because the probes and Jacobian look at x[t]/x[T] of the same reservoir, not at the mean.
+5. **Against the RNN:**
+   - The best ESN (mean, 0.887) matches Ronnie's logistic (0.881) and is about 6 pp below the RNN on the same laptop (0.947).
+   - The gap is mostly in the walking classes (0.84–0.89 against 0.95–0.97) and in sitting/standing.
+   - Grid search took 10 s for the ESN against 27 min for the RNN.
+   - Validation is only 4 subjects. The RNN dropped from 0.947 on val to 0.871 on test, and the ESN may drop too.
+
+### Hardware cost of the two winners
+
+**Table 3.** Hardware cost of the two winners: leak a = 1/32 vs. the mean readout.
+
+| | Leak a = 1/32 | Mean readout |
+|---|---|---|
+| Extra work per step | x += (h̃ − x) >> 5 per neuron: subtract, shift, add | add the state to a 64-wide running sum |
+| Python / export | `export_model(leak=)` and `fixedpoint.py` support it (main 53a62ad) | not supported yet, as far as known (Ronnie's code not read) |
+| Spec | §2 (AGREED) | §3 (PROPOSED) |
+| Fixed point | the state moves slowly and never fades, so check for rounding drift | the sum reaches ±128, so it needs ≥ 8 integer bits, then shift right by 7 |
+| W_out range | 2.17, fits the new `ap_fixed<20,6>` (±32) | 1.32 |
+| `esn.py final` today | refuses (guarded to leak 1 + x[T]) | refuses (same guard) |
+
+### Open: next step (the user decides)
+
+- (a) Another val-only round: leak × mean together, smaller a (1/64, 1/128) and larger σ_in (1.5, 1.9). Needs a small `esn.py` change.
+- (b) Pick a model now and extend `final` and export for it.
+- (c) Discuss with Ronnie first, since either winner changes the spec and his export code.
+
+### Q9. Test-set ablation of A, wide, leak and mean: PARTLY DECIDED (2026-11-25)
+
+- **Decided:** test is run on all four as an ablation report. The final model is fixed on val first: **mean** (val 0.887). It does not change after test, whatever the test numbers show. All four test results are reported.
+- **Why:** the spec evaluates test once per final model. Choosing among the four on test would make the reported test accuracy optimistic, and val (4 subjects) vs. test (9 subjects) gaps are large (the RNN went from 0.947 on val to 0.871 on test).
+- **Needs:** a test-only evaluation in `esn.py` for leak and mean, since `final` refuses both (`esn.py:419`).
+- **Open:** how the test-only evaluation is structured. Asked one question at a time.
+  - Q9a options, re-asked after the user asked what the staging buys: (1) a new `test` stage for all four (metrics only), with the full `final` (export, parity, golden vectors, timing) for the chosen model once export supports it; or (2) the full `final` for A, wide and leak (the leak guard at `esn.py:419` is out of date since 53a62ad added `leak=`), plus a test-only evaluation for mean. Mean is blocked because `export.py` / `metrics.py` have no mean readout as far as known, and those files are in `python/`, outside `rc/**`.
+- **Decided (2026-11-26):** (1) one more val-only round, with leak and the mean readout together (Q10), before the final pick is fixed; (2) Q9a: the full `final` (export, parity, golden vectors, timing) rather than a metrics-only stage. Clarifications follow, one at a time.
+- **Q10a, revised 2026-11-26: mean is cancelled; an extended leak-only round instead.** Mean would change the FPGA design (64 wider accumulators plus a shift at the end of the window) and the shared tooling (`python/export.py`, `metrics.py`), while leak is already supported end to end since Ronnie's 53a62ad. Its cost is about 3.5 points of val acc (0.852 vs. 0.887, one seed). The new experiment, `leakx`, uses the x[T] readout ("last") with a ∈ {1, ½, ¼, ⅛, 1/16, 1/32, 1/64, 1/128}, ρ from A's grid {0.5, 0.7, 0.9, 1.0, 1.1}, σ_in ∈ {0.1, 0.3, 0.5, 1.0, 1.5, 1.9} (below 2 so W_in fits `ap_fixed<16,2>`) and λ 1e-6 … 1e4: 240 reservoirs × 11 λ. Leak's best sat on the a = 1/32 edge. Ronnie's throwaway runs leveled off at about 0.82–0.84 below 1/32. (Superseded: the `leakmean` grid with the mean readout.)
+- **Q10b decided:** test waits. The order is: tune `leakx`, compare on val, write down the final pick, then run `final` on all runs except mean (cancelled). No test number is seen before the pick.
+- **Q10c:** no longer needed (it was the mean readout's export path).
+- **Q10d decided: seed spread is part of the `leakx` round.**
+- **Q10e decided: best per leak × 10 seeds.** After the seed-0 grid, each leak rate's best ρ / σ_in / λ is rerun with seeds 1–9 (72 more reservoirs). The report gives mean ± std and min / max val acc per a. The pick and the exported reservoir stay on seed 0.
+- **Q10f: export location decided later.** `final` exports to the run dir outside the repo for now. Ronnie's request to put the export in `artifacts/esn/` in the repo (outside `rc/**`) gets settled after the first full round.
+- **Q10d checked (user OK'd reading `python/export.py`, `python/metrics.py`, `fixedpoint.leak_shift`):**
+  - `export.export_model(model, arrays, U_test, out_root=..., leak=a)` stores `leak` in weights.npz (only when a ≠ 1), writes REFIT_LEAK / REFIT_LEAK_SHIFT to the headers and passes the leak to both golden sets (float and fixed). It calls `fixedpoint.leak_shift` first, so a rate that isn't 2^−k is refused before anything is written.
+  - `metrics.forward_batch(..., U, leak=a)` and `forward_window(..., u, leak=a)` compute `(1 − a)·x + a·tanh(x W_recᵀ + u W_inᵀ + b)`. That is the same expression, in the same order, as `esn.py`'s `run_states`, and for a = 2^−k, 1 − a is exact in float32. So tune's val states and `final`'s refit should match bit for bit, and the exact val-accuracy check in `final` can stay.
+  - `fixedpoint.leak_shift` accepts 2^−k for 0 ≤ k ≤ 14 (14 = state_t fraction bits), so 1/64 (k = 6) and 1/128 (k = 7) are allowed.
+  - **Fixed-point caution for small a:** the hardware update is `x += round((y − x) >> k)` on a state with 14 fraction bits. When |y − x| is below about 2^(k−15), the rounded step is zero and the state does not move: about 0.001 at k = 5, 0.002 at k = 6, 0.004 at k = 7. Float val accuracy at 1/64 or 1/128 may therefore not carry over to fixed point as well as at 1/32. Ronnie's fixed-point check after export will show this.
+  - `readout_scale` uses `export.quantize_weights`, so with the ±32 readout type it returns k = 0 for max |W_out| 2.17 (Ronnie's point 3 holds).
+
+## Q10 results and the final pick (2026-11-26, val only, test not used)
+
+Logs: `refit-runs\esn-leakx-{tune,diag,fxval}.log`, `refit-runs\esn-leak-fxval.log`.
+
+**Table 12.** `leakx`: val accuracy per leak rate, best grid setting on seed 0, then 10 seeds.
+
+| a | Best ρ / σ_in / λ (seed 0) | Seed 0 | Mean ± std, 10 seeds | Min – max |
+|---|---|---|---|---|
+| 1 | 1.1 / 1.5 / 1e2 | 0.646 | 0.633 ± 0.008 | 0.622 – 0.646 |
+| ½ | 1.1 / 0.5 / 1 | 0.674 | 0.668 ± 0.018 | 0.639 – 0.706 |
+| ¼ | 1.0 / 0.5 / 10 | 0.719 | 0.697 ± 0.024 | 0.667 – 0.734 |
+| ⅛ | 1.0 / 0.5 / 10 | 0.760 | 0.747 ± 0.031 | 0.701 – 0.797 |
+| 1/16 | 0.5 / 0.5 / 1e-3 | 0.816 | 0.791 ± 0.023 | 0.755 – 0.816 |
+| 1/32 | 1.0 / 0.5 / 1 | 0.852 | 0.841 ± 0.017 | 0.811 – 0.868 |
+| 1/64 | 1.1 / 1.5 / 1e2 | 0.859 | 0.841 ± 0.019 | 0.803 – 0.863 |
+| 1/128 | 1.0 / 1.9 / 10 | 0.852 | 0.834 ± 0.023 | 0.795 – 0.871 |
+
+- A plateau for a ≤ 1/32. 1/32, 1/64 and 1/128 are tied within seed noise (means differ by ≤ 0.007, std about 0.02). The step from 1/16 to 1/32 (+0.05) is real.
+- Seed 0 is optimistic, since each setting was chosen on it: expect about 0.84, not 0.86, before the val → test drop.
+- The 1/32 row reproduces the earlier leak run exactly, and a = 1 lands on wide's 0.646.
+- Diag at 1/64: probes 0.77 → 0.86 (t = 32 → 128), Jacobian ‖∂x[T]/∂x[t]‖ ≈ 1 at every t, ESP not reached within 128 steps (harmless with x[0] = 0, but early fixed-point errors are carried to T, not forgotten).
+
+**Table 13.** Fixed-point check on val (`esn.py fxval`, `fixedpoint.run_fixed` with HW_CONFIG, AP_RND blend), seed 0.
+
+| | a = 1/32 (`esn-leak`) | a = 1/64 (`esn-leakx`) |
+|---|---|---|
+| Val acc, float64 → fixed | 0.8519 → 0.8526 | 0.8588 → 0.8588 |
+| Windows that change class | 1 of 1,296 | 0 |
+| Macro-F1, fixed | 0.8488 | 0.8516 |
+| State error at x[T], max / mean | 5.5e-4 / 8.4e-5 | 5.6e-4 / 9.0e-5 |
+| Logit error, max | 1.7e-3 | 4.0e-4 |
+| Overflows, clipped inputs / weights | none | none |
+
+- The deadband concern in Q10d did not materialize: both states stay within about 1.5 LSB on average.
+- The smaller readout weights at 1/64 (max |W_out| 0.33 vs. 2.17) give a 4× smaller logit error.
+
+**Final pick (decided by the user, 2026-11-26): a = 1/64, ρ 1.1, σ_in 1.5, λ 1e2, seed 0, x[T] readout, from `refit-runs\esn-leakx`.** It is the pre-declared selection rule's pick. The tie with 1/32 was weighed; the fixed-point check removed the main argument for 1/32. Matching Ronnie's spec draft (1/32) costs only the shift constant, which the export writes as REFIT_LEAK_SHIFT = 6. This pick does not change after test. Next: `final` on A, wide, leak (1/32) and leakx (1/64) as the Q9 ablation.
+
+## Test-set results: the Q9 ablation (2026-11-26)
+
+Each of the four settings was fixed on val before test, and `final` evaluated test once per run. Logs: `refit-runs\esn-{leakx,leak,A,wide}-final.log`. Exports: `refit-runs\<run>\artifacts\esn\`.
+
+**Table 14.** Val vs. test accuracy, seed 0, x[T] readout.
+
+| Run | Model | Val acc | Test acc | Test macro-F1 | Val → test |
+|---|---|---|---|---|---|
+| `esn-leakx` | a = 1/64, ρ 1.1, σ_in 1.5, λ 1e2 | 0.8588 | **0.7910** | 0.7722 | −6.8 pts |
+| `esn-leak` | a = 1/32, ρ 1.0, σ_in 0.5, λ 1 | 0.8519 | **0.8154** | 0.8116 | −3.7 pts |
+| `esn-A` (spec as written) | a = 1, ρ 1.0, σ_in 1.0, λ 1e2 | 0.6366 | 0.6396 | 0.6173 | +0.3 pts |
+| `esn-wide` | a = 1, ρ 1.3, σ_in 1.0, λ 1e2 | 0.6458 | 0.6403 | 0.6180 | −0.5 pts |
+| RNN (reference) | spec RNN, tuned (`ronnie-rnn-A`: lr 1e-3, wd 0, clip 1) | 0.9468 | 0.8707 | 0.8680 | −7.6 pts |
+
+A's and wide's val numbers are the t = 128 linear probe from diag. For leakx and leak, that probe equals the val accuracy in tune.json.
+
+**Table 15.** Hardware-path checks from `final`.
+
+| Check | leakx (1/64) | leak (1/32) | A | wide |
+|---|---|---|---|---|
+| Float32 vs. float64, test class changes | 0 | 0 | 0 | 0 |
+| Parity, test max logit difference | 4.3e-7 | 2.5e-6 | 3.3e-7 | 4.5e-6 |
+| Golden max logit difference (limit 1e-4) | 3.7e-7 | 1.1e-6 | 3.3e-7 | 7.2e-7 |
+| Readout rescale k (max \|W_out\|) | 0 (0.33) | 0 (2.17) | 0 (0.19) | 0 (0.16) |
+| CPU timing, median per window | 503 µs | 501 µs | 331 µs | 338 µs |
+
+- **The leak carries over to test:** +15 to +18 points over the spec's a = 1 (0.64 → 0.79–0.82).
+- **The leaky models drop from val to test, and so does the RNN (0.947 → 0.871, −7.6 pts); the a = 1 models don't.** These are explanations, not proof:
+  - Since the RNN drops by as much, much of the drop is likely a difference between the 4 val subjects and the 9 test subjects. It affects any model that is selected on val and fits it well.
+  - Selection bias may add to it for the ESN: the leakx grid was the largest, so it had the most chances to fit the 4 val subjects by luck;
+  - seed 0 was about 1.8 points above the 1/64 seed mean (0.859 vs. 0.841, Table 12);
+  - the 1/64 setting sits at the ρ grid edge with a large σ_in.
+- The 1/32 vs. 1/64 test gap (2.4 points) is one reservoir draw on one test set. On val, the two tie across 10 seeds.
+- The leaky CPU time (about +50%) is NumPy overhead from the extra blend step. In hardware the blend is one subtract, shift and add per neuron per step (Background §6).
+
+**Reporting (decided by the user, 2026-11-26):** report the test results for both 1/32 and 1/64, each with its own parameters. Both go to the FPGA, and the comparison is val acc and test acc, float vs. FPGA. Both settings were fixed on val before test, so each test number is unbiased for its own model. Only picking the better of the two after test would be biased. This supersedes "this pick does not change after test" above: there is no single pick now.
+
+**Proposed, not decided: selection for the next tuning round.** The "next round" is the tuning pass after this first full round (val → test → export → FPGA), e.g. the Table 11 ideas. Nothing mandates it.
+- Rank settings by the 10-seed mean val acc instead of seed 0's, to reduce the selection bias above. The deployed model still uses one fixed reservoir (seed 0), so this changes how a setting is chosen, not which seed runs.
+- Optional, the user's call: evaluate test on the 10 seeds of the two fixed settings, to see how much of the 2.4-point gap is reservoir luck. That uses test more than once per setting, but it chooses nothing.
+
+## Compute, memory and run-time measurements: ESN vs. vanilla RNN (2026-11-26)
+
+Both models have the same shapes (spec §2: N_in 6, N_h 64, N_out 6, T 128, readout on the final state only) and the same fixed-point types (spec §5). Both recurrent matrices are dense 64 × 64: the RNN's is trained, and the ESN's is drawn uniform[−1, 1] for every entry (`reservoir_base`) and then frozen. The leak adds no arrays, only the scalar a, so the shapes don't change. The differences are the leak blend (ESN, a < 1) and which weights are trained.
+
+Spec §2 now defines the ESN as **leaky**, x = (1 − a)·x + a·tanh(…) with a = 2^−k: APPROVED 2026-11-26, per Abhijit based on agreement amongst the team members (it was non-leaky before). The models carried forward are a = 1/32 and a = 1/64.
+
+**Table 16.** Operations per window (inference).
+
+| Part | ESN per step | RNN per step | Per window |
+|---|---|---|---|
+| Recurrent: W_res · x[t−1] / W_rec · h[t−1] | 4,096 MACs | 4,096 MACs | 524,288 MACs |
+| Input: W_in · u[t] / W_x · u[t] | 384 MACs | 384 MACs | 49,152 MACs |
+| State bias b_res / b | 64 adds | 64 adds | 8,192 adds |
+| tanh (`tanh_lut`: lookup plus 1 interpolation multiply) | 64 | 64 | 8,192 |
+| Additional for leaky, float (CPU): x + a·(y − x) | 64 × (subtract, multiply-add) if a < 1 | none | 8,192 MACs + 8,192 subtracts (ESN, a < 1 only) |
+| Additional for leaky, fixed point (FPGA PL): x += (y − x) >> k | 64 × (subtract, shift, add) if a < 1 | none | 8,192 of each, no multiplies (ESN, a < 1 only) |
+| Readout W_out · x[T] + b_out | — | — | 384 MACs + 6 adds, once |
+| **Total MACs, fixed point** | **4,480** | **4,480** | **573,824 ≈ 0.57 M (both)** |
+
+- **Additional for leaky: 1.4%.**
+  - In float, the blend (1 − a)·x + a·y is 2 multiplies and 1 add per neuron. Written as x + a·(y − x), it is 1 subtract and 1 multiply-add: 64 MACs more per step.
+  - In fixed point, a = 2^−k makes that multiply a shift by a constant, which is only wiring. The leak then adds no multipliers.
+  - a = 1/32 and a = 1/64 cost the same; only the constant differs.
+- "Fixed point" here means the Vitis HLS datapath in the KR260's programmable logic (PL), with the spec §5 types. A fixed-point C version on the KR260's Arm cores would also use the shift. A float version, on the laptop or on Arm, keeps the multiply.
+- Each step needs all of the previous state, so the 128 steps of one window run in sequence in both models.
+- Training differs completely. The ESN does one forward pass over the fit split, then a ridge solve on a 65 × 65 system for each λ. The RNN uses backpropagation through time over all 128 steps for many epochs.
+
+**Table 17.** Memory per model (fixed-point types from spec §5 / `HW_CONFIG`).
+
+| Item | ESN name | RNN name | Values | Bits each | Bytes |
+|---|---|---|---|---|---|
+| Recurrent weights | W_res | W_rec | 4,096 | 16 | 8,192 |
+| Input weights | W_in | W_x | 384 | 16 | 768 |
+| State bias | b_res | b | 64 | 16 | 128 |
+| Readout weights | W_out | W_out | 384 | 20 | 960 |
+| Readout bias | b_out | b_out | 6 | 20 | 15 |
+| tanh table (shared code, [0, 8), step 2⁻⁶) | — | — | 513 | 17 | ≈ 1,090 |
+| Leak shift | REFIT_LEAK_SHIFT | — | 1 constant | — | 0 (compile-time) |
+| **Constants total** | | | | | **≈ 11.2 KB (both)** |
+| State, double buffered | x | h | 2 × 64 | 16 | 256 |
+| Accumulators (if all 64 neurons run in parallel) | | | 64 | 32 | 256 |
+| Input window (if buffered rather than streamed) | u | u | 128 × 6 | 16 | 1,536 |
+| Trainable / total parameters | 390 / 4,934 | 4,934 / 4,934 | | | |
+
+- In float32 on the CPU, the parameters take about 20 KB for either model.
+- Data per window, host → PL: 1,536 B of input. PL → host: 24 B of logits (6 × 32 bits), or 1 byte if only the class is returned.
+
+**Table 18.** Run-time measurements: known values and what to measure.
+
+| Measurement | ESN a = 1/64 | ESN a = 1/32 | Vanilla RNN | Source |
+|---|---|---|---|---|
+| Test acc / macro-F1, float | 0.791 / 0.772 | 0.815 / 0.812 | 0.871 / 0.868 | `final` logs |
+| Float parity (second implementation vs. NumPy reference), test max logit difference | 4.3e-7 (float32 vs. float64) | 2.5e-6 (float32 vs. float64) | 1.4e-3 (PyTorch vs. NumPy), same accuracy | `final` logs |
+| Fixed vs. float class agreement | val: 0 of 1,296 changed; test: to measure | val: 1 of 1,296 changed; test: to measure | 100% on val and test, 0.00 pp (spec §5, simulated) | `fxval`; `fixedpoint.py` after export |
+| CPU latency per window, median | 503 µs | 501 µs | not in `ronnie-rnn-A-final-2e-3.log` | `metrics` timing in `final` |
+| CPU p95/p99 latency, batch throughput, peak memory | to measure | to measure | to measure | `metrics` / tracemalloc |
+| FPGA latency (cycles, µs), initiation interval | to measure | to measure | to measure | Vitis HLS csynth, co-sim, on board |
+| FPGA clock, timing slack | to measure | to measure | to measure | Vivado |
+| FPGA LUT / FF / DSP / BRAM / URAM | to measure | to measure | to measure | Vivado utilization |
+| Power; energy per window = power × latency | to measure | to measure | to measure | `report_power`; board measurement |
+| Host ↔ PL transfer time; kernel vs. end-to-end latency | to measure | to measure | to measure | host timers |
+| Per `tanh_lut` instance (shared) | II 1, 4 cycles, 318 LUT, 230 FF, 1 DSP, 1 BRAM18 at 100 MHz | same | same | spec §5 (csynth estimate) |
+
+### Training and tuning: ESN (leaky) vs. vanilla RNN
+
+Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RNN's shape and cost and the comparison isolates the training method. A sparse reservoir is in Table 11. The RNN column is from `python/rnn.py` and `refit-runs\ronnie-rnn-A-tune.log`.
+
+**Table 19.** How each model gets its weights.
+
+| | ESN (leaky) | Vanilla RNN |
+|---|---|---|
+| Recurrent weights | W_res: drawn once (seed 0, uniform[−1, 1], dense), scaled to ρ, **frozen** | W_rec: **trained** |
+| Input weights, state bias | W_in (× σ_in), b_res (× 0.1): drawn once, frozen | W_x, b: trained |
+| Trained | W_out, b_out: 390 values | all 4,934 values |
+| Method | ridge regression on one-hot targets, closed form: one 65 × 65 solve per λ, in float64 | backpropagation through time, cross-entropy, Adam, batch 64, PyTorch on CPU |
+| Stopping | none needed: one solve | early stopping on val acc (patience 40, max 300 epochs), best epoch restored |
+| Passes over the fit data (6,056 windows) | one forward pass per reservoir; every λ reuses it | forward + backward every epoch; selected config: best epoch 89 of about 129 run |
+| Tuned on val | a, ρ, σ_in, λ (seed 0 fixed) | lr {1e-3, 3e-3} × weight decay {0, 1e-4} × gradient clip {1, none} (seed 0 fixed) |
+| Grid size and time on the laptop | `leakx`: 8 × 5 × 6 = 240 reservoirs × 11 λ = 2,640 readouts in 193 s (≈ 0.8 s per reservoir) | 8 configs, 150–272 s each, ≈ 1,640 s in total (≈ 205 s per config) |
+| Selected | a = 1/64 (or 1/32), ρ, σ_in, λ: val 0.859 / 0.852 | lr 1e-3, wd 0, clip 1: val 0.947, F1 0.946 |
+| Gradient problems over 128 steps | none: nothing is backpropagated | seen in the log: the 4 unclipped configs end at val 0.85–0.89 against 0.93–0.95 clipped, and val acc collapses at times during training (e.g. 0.38 at epoch 40, lr 3e-3, no clip) |
+| Run-to-run variation | the reservoir draw: about ±0.02 val acc across 10 seeds (Table 12) | across seeds: not measured. Within a run, val acc swings by up to 0.2 between epochs (e.g. 0.947 at epoch 89, 0.738 at epoch 100) |
+| What changes on the FPGA when retrained | only W_out, b_out (390 values); W_res, W_in, b_res stay | every weight |
+| Inference datapath | the same as the RNN, plus the leak blend (Table 16) | — |
+
+**Table 20.** ESN (leaky) vs. vanilla RNN on the laptop, v1.0: what is measured, what is pending, and what holds only in principle.
+
+| Status | Aspect | ESN (a = 1/32, 1/64) | Vanilla RNN | Better |
+|---|---|---|---|---|
+| **Measured** | Test acc / macro-F1 | 0.815 / 0.812, 0.791 / 0.772 | 0.871 / 0.868 | **RNN** (+5.6 pts over 1/32) |
+| **Measured** | Val → test drop | −3.7, −6.8 pts | −7.6 pts | similar; ESN not worse |
+| **Measured** | Grid size and time | 240 reservoirs × 11 λ in 193 s | 8 configs in ≈ 1,640 s | **ESN**: 30× the settings in about 1/8 of the time |
+| **Measured** | Time per trained model | ≈ 0.8 s per reservoir (all 11 λ) | ≈ 205 s per config | **ESN**: ≈ 250× less |
+| **Measured** | Training stability | closed form, no gradients; same result for the same seed | without clipping: val 0.85–0.89 against 0.93–0.95; val acc swings during training | **ESN** |
+| **Measured** | Values trained | 390 | 4,934 | **ESN** |
+| **Measured** | Fixed point vs. float (simulated, val) | 1 and 0 of 1,296 windows change class | 100% agreement on val and test | equal (both pass) |
+| Computed | Inference MACs, memory | identical at density 1, + 1.4% additional for leaky | — | equal |
+| **Pending (v1.0)** | Fixed point vs. float on test, ESN | to measure | done | — |
+| **Pending (v1.0)** | CPU latency, like for like | 501 / 503 µs | not recorded | — |
+| **Pending (v1.0)** | FPGA latency, II, resources, power, energy per window | to measure | to measure | — |
+| In principle (set for v1.1 testing, not tested in current v1.0) | Sparse reservoir (density d, Table 11) | possible, because W_res is frozen | not applicable (W_rec is trained dense) | ESN, in principle |
+| In principle (set for v1.1 testing, not tested in current v1.0) | Constant W_res hard-wired at synthesis (no weight memory, constant-coefficient multipliers) | possible | not applicable to a retrainable design | ESN, in principle |
+| In principle (set for v1.1 testing, not tested in current v1.0) | Readout-only retraining on the device, e.g. per user | 390 values; datapath unchanged | every weight | ESN, in principle |
+
+- **Measured ESN advantages (v1.0, laptop):** training time, training stability and the number of values trained.
+- **Measured RNN advantage:** accuracy, +5.6 pts on test over the better ESN.
+- **Pending in v1.0:** the ESN's fixed-point test check, a like-for-like CPU latency, and every FPGA number.
+- **In principle only:** the ESN's possible hardware advantages (sparse or constant W_res, readout-only retraining) are set for v1.1 testing.
+
+## Later: low-cost improvements, after the first full round (2026-11-26)
+
+Untested ideas, kept for the round after the first full pass (val pick → test → export → FPGA). Ranked by expected payoff for the cost. Seed spread was moved into the `leakx` round.
+
+**Table 11.** Low-cost improvements to look at after the first full round.
+
+| Idea | Hardware change | Effort | Why it might help |
+|---|---|---|---|
+| Refit the readout on fit + val for the final model (21 subjects instead of 17) | none (same weights, more data) | small | More subjects usually help subject-disjoint test accuracy. Reopens Q5a (fit only). |
+| Two time scales: half the neurons at a = 1/8, half at 1/64 | one shift constant per group | small | A standard reservoir trick: fast neurons follow the gait cycle, slow ones follow posture, which is where SIT/STAND get confused. |
+| Separate input scaling for the acc and gyro channels | none (only W_in values change) | adds one grid dimension | The two sensors carry different information; one shared σ_in may over-drive one of them. |
+| **Sparse reservoir, driven by a density parameter d** (Q1 option (b); added 2026-11-26) | Saves MACs only if the kernel skips the zeros. W_res is frozen, so the zero pattern is known at synthesis and can be hard-wired, or stored as a per-row index list. Spec §2/§4 change. | small in Python (one mask from the seed); medium in HLS | Recurrent MACs scale with d: 4,096 · d per step (d = 0.5 → 2,048; d = 0.1 → 410). Sparse reservoirs are standard in the ESN literature; whether accuracy holds here must be tested on val. |
+
+- **Density d, defined:** the fraction of W_res entries that are nonzero.
+  - d = 1 is today's dense reservoir.
+  - d = 0.5 keeps a random half of the entries (drawn from the seed) and sets the rest to 0, then rescales to ρ as now.
+  - Two ways to draw the mask:
+    - Fixed fan-in: every neuron reads from exactly round(d · 64) others. Rows stay balanced, which suits a per-neuron hardware loop.
+    - Independent: each entry is kept with probability d.
+  - The density could become a grid axis, e.g. d ∈ {1, 0.5, 0.25, 0.1}.
+  - The memory saving depends on how the zeros are stored: hard-wired at synthesis, about d × 8 KB of weights and nothing else; as index lists, d × 8 KB plus the indices.
+- **Done:** the readout value `"final"` was renamed to `"last"` in `esn.py`, so it is not confused with the `final` stage. Older tune.json files that say `"final"` are read as `"last"`.
+
+## Is the spec too restrictive for an ESN? (2026-11-25)
+
+The user asked whether Ronnie's spec is restrictive at this early research stage, given that it fixes the non-leaky update. Claude's view: it is restrictive about the **model** but sensible about the **comparison**, and those two parts are worth treating differently.
+
+**Table 10.** Which parts of the spec constrain what.
+
+| Spec item | What kind of constraint | View |
+|---|---|---|
+| 6 channels, subject splits, shared norm, T = 128, test used once | fairness and the experimental protocol | Keep it. It is well done: the channel change was backed by Ronnie's ablation, and it is what makes ESN vs. RNN numbers comparable. |
+| Export format, golden vectors, fixed-point types, tolerance | the hardware interface | Keep it. It is how the HLS team gets something checkable. It can grow (it already gained `leak=` and the ±32 readout type). |
+| Non-leaky update (§2) | a model choice | Too narrow for an ESN on this data. |
+| Readout on x[T] only (§3, PROPOSED) | a model choice | Too narrow, for the same reason. |
+| Dense uniform reservoir, ρ around 1, N_h = 64 | a model choice / matched to the RNN size | A reasonable default. Fixing N_h at 64 is a deliberate match to the RNN. |
+
+**Why non-leaky and x[T]-only are too narrow here:**
+- In ESN practice the leak rate is one of the main settings to tune, along with ρ and input scaling. Lukoševičius, "A Practical Guide to Applying Echo State Networks" (2012), lists it among the most important.
+- With a = 1, on a 50 Hz signal where one gait cycle is about 50 steps, the reservoir remembers only about 10–15 steps (run A's Jacobian, Table 2).
+- The results show the cost: 0.637 at a = 1, 0.852 at a = 1/32 and 0.887 with the mean readout (Table 1). Run A measured the restriction.
+
+**Why it may not be a misunderstanding:**
+- A non-leaky ESN with an x[T] readout is exactly the RNN with its recurrent weights frozen: the same equation and the same HLS kernel, so the only difference is what gets trained.
+- That is a clean design if the question is "what does training the recurrence buy?", and a poor one if the question is "how good can an ESN be on the FPGA?". The spec answers the first question. Which question the project is asking is still open.
+- Ronnie added leak support within a day of seeing the evidence (53a62ad), and §3 is PROPOSED, so the spec is not closed.
+
+**Fairness if the ESN gets leak and the mean readout:**
+- The RNN should get the same options, or the write-up should say it didn't. A mean-pooled readout works on an RNN too, and a leaky RNN is a step toward GRU-style gating.
+- Otherwise "ESN 0.887 vs. RNN 0.947" compares a tuned architecture against a fixed one in one direction only.
+
+**Suggestion for the talk with Ronnie and Tamjid:** split the spec into a **protocol and interface** part that stays fixed (data, splits, test once, export, fixed-point types) and a **model** part whose settings are defaults that can change with evidence on val. That is how it has worked in practice; this makes it explicit. The Q8 results (Table 1) are the evidence.
+
+The decision to reopen §2 and §3 is the user's and the team's.
 
 ## Background: the ESN structure, illustrated (2026-11-24)
 
@@ -203,6 +547,8 @@ The drawn version is a private artifact page: https://claude.ai/artifact/B3gAmyH
 - The ESN and the RNN have the same wiring. The only difference is which arrows are learned.
 
 ### The pieces
+
+**Table 4.** The ESN's pieces: shape, values, and how each is set.
 
 | Piece | Shape | Values | Set by |
 |---|---|---|---|
@@ -313,6 +659,8 @@ So there are no epochs, no learning rate and no starting point. It's the exact m
 
 **Why ridge and not logistic regression:**
 
+**Table 5.** Readout training: ridge (used) vs. logistic regression.
+
 | | Ridge (used, spec §3) | Logistic regression |
 |---|---|---|
 | Loss | squared error to one-hot targets + λ‖W‖² | cross-entropy (+ penalty) |
@@ -325,6 +673,58 @@ Either way the prediction is the same: argmax of W_out·x[128] + b_out.
 **Compared with the RNN in `python/rnn.py`:** it uses PyTorch's default initialization. `nn.RNN` and `nn.Linear` draw every weight uniformly in roughly ±1/√64 = ±0.125 (rnn.py has no custom init). Gradient descent then changes **all** of them over many epochs. In the ESN, the random draw is final for the reservoir, and the readout is solved, not trained step by step.
 
 ## Background: the leaky update, explained (2026-11-23)
+
+### 0. Leaky vs non-leaky, the short version (2026-11-25)
+
+**Non-leaky makes a sharp transition each step and forgets quickly. Leaky changes smoothly and remembers longer.**
+
+**The ESN, just enough:**
+- There are 64 neurons. Their values together are the state x, 64 numbers.
+- At every sample (t = 1…128) the state is updated from the previous state and the new input sample.
+- The weights doing this are random and fixed. Only the readout at the end is trained.
+- The question is how much of the old state survives each update.
+
+**Non-leaky (a = 1, the spec, run A):**
+
+```
+x[t] = tanh( W_res·x[t−1] + W_in·u[t] + b )
+```
+
+- The whole state is recomputed every step; nothing is kept as is.
+- The old state gets in only through W_res·x[t−1], mixed with the new input and squashed by tanh.
+- In run A that path shrinks old information by about 0.74× per step (diag Jacobian), so each step mostly overwrites the state with the latest input.
+
+**Leaky (a < 1, for example a = 1/32):**
+
+```
+x̃[t] = tanh( W_res·x[t−1] + W_in·u[t] + b )     ← the same update as non-leaky (the "candidate")
+x[t]  = (1−a)·x[t−1] + a·x̃[t]                   ← keep 31/32 of the old state, take 1/32 of the new
+```
+
+- The neuron moves only 1/32 of the way toward the new value each step. Most of the old state carries over unchanged, like a moving average.
+- With a = 1 the second line is x[t] = x̃[t], so non-leaky is the special case a = 1.
+
+**One neuron:** the candidate jumps from 0 to 0.8 and stays there.
+
+**Table 6.** One neuron after its candidate jumps from 0 to 0.8: non-leaky vs. leaky (a = 1/32).
+
+| step after the change | 1 | 32 | 100 |
+|---|---|---|---|
+| non-leaky x | 0.8 | 0.8 | 0.8 |
+| leaky x (a = 1/32) | 0.025 | 0.51 | 0.77 |
+
+**Memory:** how much a sample from k steps ago still counts, relative to the newest sample.
+
+**Table 7.** How much a sample k steps back still counts: non-leaky vs. leaky.
+
+| k steps back | 0 | 10 | 50 |
+|---|---|---|---|
+| non-leaky (≈ 0.74^k, run A) | 1 | 0.05 | ≈ 0 (3e-7) |
+| leaky a = 1/32 ((31/32)^k) | 1 | 0.73 | 0.20 |
+
+- Non-leaky: x[128] reflects the last 10–15 samples, about a quarter of a walking stride (about 50 samples).
+- Leaky a = 1/32: x[128] still carries samples from 50+ steps back, so a couple of strides. That's what the walking classes need: val acc rose from 0.637 to 0.852.
+- In RNN terms, a leaky ESN is a GRU whose update gate is fixed at a = 1/32 instead of learned.
 
 ### 1. An ESN is an RNN where you train only the last layer
 
@@ -369,6 +769,8 @@ Start at x = 0.
 
 Ignore for a moment that h̃ depends on x, and unroll the update. x[t] is then a weighted average of past candidates, where a candidate from k steps back carries weight a·(1−a)^k, fading exponentially. How fast it fades, measured at 50 steps back (about one stride):
 
+**Table 8.** Weight left after 50 steps (about one stride), per leak rate.
+
 | leak a | weight left after 50 steps |
 |---|---|
 | 1 | 0, gone after 1 step |
@@ -397,6 +799,8 @@ So with a small a, x[T] still carries roughly the last stride or two. That's the
   - ReservoirPy: a new dependency whose conventions would need checking against the spec.
   - PyTorch: a NumPy parity issue, and no benefit, since nothing is trained by gradient.
 - **Dimensions, for reference:** N_in 6 (channels), N_h 64 (reservoir), N_out 6, T 128.
+
+**Table 9.** Q7 framework options considered.
 
 | Framework | Pros | Cons |
 |---|---|---|

@@ -1,0 +1,13 @@
+{
+  "seed": 0,
+  "rho": 1.0,
+  "sigma_in": 0.5,
+  "sigma_b": 0.1,
+  "leak": 0.03125,
+  "readout": "final",
+  "generator": "numpy.random.default_rng(seed).uniform(-1, 1), float64, draw order W_res, W_in, b",
+  "scaling": "W_res = rho * W_res / max|eig(W_res)|, W_in = sigma_in * W_in, b_res = sigma_b * b; cast to float32 once",
+  "rho_achieved_float32": 0.9999999900262975,
+  "W_res_norm2": 1.9904954313960135,
+  "readout_scale_k": 0
+}
