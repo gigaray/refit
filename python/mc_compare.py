@@ -165,19 +165,20 @@ def _style(ax) -> None:
 def plot_summary(results: list[dict], path: Path) -> None:
     models = [r["model"] for r in results]
     colors = [model_color(m) for m in models]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), gridspec_kw={"width_ratios": [1, 1.6, 1]})
+    k = len(models)
+    extra = 0.35 * max(0, k - 2)  # room for the bar value labels when there are more than two models
+    fig, axes = plt.subplots(1, 3, figsize=(12 + 2 * extra, 3.8), gridspec_kw={"width_ratios": [1 + extra, 1.6, 1]})
     fig.patch.set_facecolor(SURFACE)
 
     # (a) accuracy and macro-F1: grouped bars, one bar per model
     ax = axes[0]
-    k = len(models)
     width = 0.7 / k
     for j, r in enumerate(results):
         xs = np.arange(2) + (j - (k - 1) / 2) * width
         vals = [r["test"]["accuracy"], r["test"]["macro_f1"]]
         ax.bar(xs, vals, width * 0.92, color=colors[j], label=model_label(r["model"]), zorder=2)
         for x, v in zip(xs, vals):
-            ax.text(x, v + 0.01, f"{v:.3f}", ha="center", va="bottom", fontsize=8, color=INK)
+            ax.text(x, v + 0.01, f"{v:.3f}", ha="center", va="bottom", fontsize=8 if k <= 2 else 7, color=INK)
     ax.set_xticks(range(2), ["accuracy", "macro-F1"])
     ax.set_ylim(0, 1.08)
     ax.yaxis.grid(True, color=GRID, lw=0.6, zorder=0)

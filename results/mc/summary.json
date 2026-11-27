@@ -9,9 +9,257 @@
     "repeats": 5,
     "blas_threads": 1
   },
-  "source_commit": "598c195c772329f37b7ed6576f7502d3e5b7746a",
+  "source_commit": "b4735f6684de90d848cb0fc3001e194105d373e0",
   "artifacts": "artifacts",
   "models": [
+    {
+      "model": "esn/a1-32",
+      "dims": {
+        "n_in": 6,
+        "n_h": 64,
+        "n_out": 6,
+        "T": 128
+      },
+      "leak": 0.03125,
+      "test": {
+        "n": 2947,
+        "accuracy": 0.8154054971157109,
+        "macro_f1": 0.8115890480096999,
+        "per_class_f1": [
+          0.788480635551142,
+          0.7879518072289157,
+          0.734375,
+          0.7804878048780488,
+          0.7801047120418848,
+          0.9981343283582089
+        ],
+        "confusion": [
+          [
+            397,
+            9,
+            60,
+            0,
+            30,
+            0
+          ],
+          [
+            62,
+            327,
+            80,
+            0,
+            2,
+            0
+          ],
+          [
+            51,
+            20,
+            329,
+            3,
+            17,
+            0
+          ],
+          [
+            0,
+            1,
+            4,
+            368,
+            118,
+            0
+          ],
+          [
+            1,
+            1,
+            2,
+            81,
+            447,
+            0
+          ],
+          [
+            0,
+            1,
+            1,
+            0,
+            0,
+            535
+          ]
+        ]
+      },
+      "params": {
+        "trainable": 390,
+        "total": 4934
+      },
+      "macs": {
+        "recurrent_per_step": 4096,
+        "input_per_step": 384,
+        "recurrent_path_per_step": 4480,
+        "recurrent_path_per_window": 573440,
+        "readout_per_window": 384,
+        "total_per_window": 573824,
+        "tanh_per_step": 64,
+        "tanh_per_window": 8192
+      },
+      "latency_us": {
+        "unit": "us per window (batch 1)",
+        "n_windows": 2947,
+        "repeats": 5,
+        "warmup": 50,
+        "median": 456.1,
+        "p25": 453.5,
+        "p75": 459.9,
+        "iqr": 6.399999999999977,
+        "p5": 450.9,
+        "p95": 497.0,
+        "min": 446.5,
+        "mean": 463.70340685442824,
+        "std": 34.54314855724809,
+        "machine": {
+          "cpu_model": "AMD Ryzen 7 9800X3D 8-Core Processor",
+          "logical_cpus": 16,
+          "platform": "Windows-11-10.0.26300-SP0",
+          "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+          "python": "3.12.0",
+          "numpy": "2.5.4",
+          "blas": [
+            {
+              "internal_api": "openblas",
+              "version": "0.3.34.106.0",
+              "num_threads": 1
+            },
+            {
+              "internal_api": "openblas",
+              "version": "0.3.31.dev",
+              "num_threads": 1
+            }
+          ],
+          "blas_threads_limit": 1
+        }
+      },
+      "weights_npz_sha256": "b638921049a181b18789aac1fca0fa7a9360e9a767b3da934e202492e6b96d93"
+    },
+    {
+      "model": "esn/a1-64",
+      "dims": {
+        "n_in": 6,
+        "n_h": 64,
+        "n_out": 6,
+        "T": 128
+      },
+      "leak": 0.015625,
+      "test": {
+        "n": 2947,
+        "accuracy": 0.7909738717339667,
+        "macro_f1": 0.7721565577712711,
+        "per_class_f1": [
+          0.7516447368421053,
+          0.7845659163987139,
+          0.5361842105263158,
+          0.7426778242677824,
+          0.8206521739130435,
+          0.9972144846796658
+        ],
+        "confusion": [
+          [
+            457,
+            29,
+            7,
+            3,
+            0,
+            0
+          ],
+          [
+            76,
+            366,
+            18,
+            10,
+            1,
+            0
+          ],
+          [
+            179,
+            45,
+            163,
+            27,
+            6,
+            0
+          ],
+          [
+            4,
+            17,
+            0,
+            355,
+            112,
+            3
+          ],
+          [
+            4,
+            5,
+            0,
+            70,
+            453,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            537
+          ]
+        ]
+      },
+      "params": {
+        "trainable": 390,
+        "total": 4934
+      },
+      "macs": {
+        "recurrent_per_step": 4096,
+        "input_per_step": 384,
+        "recurrent_path_per_step": 4480,
+        "recurrent_path_per_window": 573440,
+        "readout_per_window": 384,
+        "total_per_window": 573824,
+        "tanh_per_step": 64,
+        "tanh_per_window": 8192
+      },
+      "latency_us": {
+        "unit": "us per window (batch 1)",
+        "n_windows": 2947,
+        "repeats": 5,
+        "warmup": 50,
+        "median": 458.5,
+        "p25": 454.3,
+        "p75": 472.0,
+        "iqr": 17.69999999999999,
+        "p5": 451.1,
+        "p95": 600.7299999999999,
+        "min": 446.5,
+        "mean": 481.0492229385815,
+        "std": 61.42279793736362,
+        "machine": {
+          "cpu_model": "AMD Ryzen 7 9800X3D 8-Core Processor",
+          "logical_cpus": 16,
+          "platform": "Windows-11-10.0.26300-SP0",
+          "processor": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+          "python": "3.12.0",
+          "numpy": "2.5.4",
+          "blas": [
+            {
+              "internal_api": "openblas",
+              "version": "0.3.34.106.0",
+              "num_threads": 1
+            },
+            {
+              "internal_api": "openblas",
+              "version": "0.3.31.dev",
+              "num_threads": 1
+            }
+          ],
+          "blas_threads_limit": 1
+        }
+      },
+      "weights_npz_sha256": "85a34d8137a248ce2fa4214184cc27c4530e0cda599eeb06ea123d94fae9529a"
+    },
     {
       "model": "rnn",
       "dims": {
@@ -20,6 +268,7 @@
         "n_out": 6,
         "T": 128
       },
+      "leak": 1.0,
       "test": {
         "n": 2947,
         "accuracy": 0.8571428571428571,
@@ -102,15 +351,15 @@
         "n_windows": 2947,
         "repeats": 5,
         "warmup": 50,
-        "median": 300.7,
-        "p25": 299.2,
-        "p75": 304.2,
-        "iqr": 5.0,
-        "p5": 298.1,
-        "p95": 366.0299999999999,
-        "min": 294.3,
-        "mean": 313.0746182558534,
-        "std": 50.147723039455336,
+        "median": 298.6,
+        "p25": 296.9,
+        "p75": 302.0,
+        "iqr": 5.100000000000023,
+        "p5": 295.4,
+        "p95": 328.0,
+        "min": 293.1,
+        "mean": 306.3484967763827,
+        "std": 36.067302003112914,
         "machine": {
           "cpu_model": "AMD Ryzen 7 9800X3D 8-Core Processor",
           "logical_cpus": 16,
