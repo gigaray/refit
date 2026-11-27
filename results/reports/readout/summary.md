@@ -53,6 +53,24 @@ xck26-sfvc784-2LV-c, 100 MHz target, csynth estimate: 54 cycles (unchanged), 8 D
 bit-identical to before (max |z_hw − z_ref| 4.72e-4). V0/V2 rows above and the copied reports are from
 the `<16,2>` run.
 
+## Update 2026-11-26: ESN readouts (plan task 3.2)
+
+V1 re-run on the two committed ESN exports (`REFIT_MODEL_DIR=E:/Projects/refit/artifacts/esn/a1-32` and
+`.../esn/a1-64`), Vitis HLS 2026.1, xck26-sfvc784-2LV-c, 100 MHz target. The weights are kernel
+arguments, so the csynth result is the RNN's (54 cycles, 8 DSP, est. Fmax 173.9 MHz); only the
+testbench numbers change. csim and C/RTL co-sim (Verilog) PASS for both; co-sim latency 52 cycles.
+
+| metric | ESN a = 1/32 | ESN a = 1/64 | RNN (above) |
+|---|---|---|---|
+| class agreement vs. `classes.bin` | 64 / 64 | 64 / 64 | 64 / 64 |
+| max \|z_hw − z_fxref\| (limit 1.526e-05) | 8.810e-06 | 8.892e-06 | 8.795e-06 |
+| max \|z_hw − z_ref\| vs. float golden logits (limit 2e-2) | 2.945e-04 | 1.870e-04 | 4.723e-04 |
+| max \|W_out\| (type range ±32) | 2.17 | 0.33 | |
+
+a = 1/32's readout weights reach 2.17, past the old `<16,2>` limit of ±2; `ap_fixed<20,6>` holds them.
+Logs: `build/b3_vitis/readout_a1-32.log`, `readout_a1-64.log` (local); `build/hls_readout/readout_v1`
+was restored to the RNN afterwards.
+
 ## Files
 
 `v0/`, `v1/`, `v2/`: `readout_kernel_csynth.rpt` (csynth) and `readout_kernel_cosim.rpt` (co-sim),
