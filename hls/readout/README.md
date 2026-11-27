@@ -43,7 +43,7 @@ Vitis HLS 2026.1 (from a shell where `settings64.bat` has been called):
 vitis-run --mode hls --tcl run_hls.tcl
 ```
 
-Optional environment variables: `REFIT_MODEL_DIR` (e.g. `E:/Projects/refit/artifacts/esn`) and
+Optional environment variables: `REFIT_MODEL_DIR` (e.g. `E:/Projects/refit/artifacts/esn/a1-32`) and
 `READOUT_VARIANTS` (e.g. `"1"`).
 
 ## Integration note for `hls/top`

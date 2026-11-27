@@ -41,8 +41,8 @@ still pass csim and cosim with the same csynth estimates.
 | smallest top-1/top-2 logit margin | 0.6455 |
 
 The float error comes from rounding `W_out`, `b_out` and `x[T]` to `ap_fixed<16,2>`.
-These are RNN weights and RNN final states; the ESN numbers are to be added when
-`artifacts/esn/golden/` exists (`REFIT_MODEL_DIR=.../artifacts/esn`).
+These are RNN weights and RNN final states; the ESN runs (`REFIT_MODEL_DIR=.../artifacts/esn/a1-32`,
+`.../esn/a1-64`) are in the section "Update 2026-11-26: ESN readouts" below.
 
 ## Update 2026-11-25: readout weight type `ap_fixed<20,6>` (plan task 2.5)
 

@@ -9,7 +9,8 @@
 # Output: <repo>/build/hls_top/golden/
 #
 # The weights are compiled in from <model_dir>/weights_fixed.h (python/export.py), so switching to the
-# ESN is REFIT_MODEL_DIR=<repo>/artifacts/esn. No co-simulation: the top uses ap_ctrl_none for now.
+# ESN is REFIT_MODEL_DIR=<repo>/artifacts/esn/a1-32 (or esn/a1-64). This script runs csim (+ csynth); the
+# top has ap_ctrl_hs, so C/RTL co-simulation works too (add cosim_design after csynth_design).
 
 set here [file dirname [file normalize [info script]]]
 set repo [file normalize [file join $here .. ..]]

@@ -183,8 +183,10 @@ def test_float_reference_reproduces_golden_vectors():
     assert np.abs(ref["z"] - g["logits"]).max() < 1e-5
 
 
-def test_cli_artifacts_option_reads_and_writes_next_to_that_dir(tmp_path, monkeypatch):
+@pytest.mark.parametrize("model", ["esn", "esn/a1-32"])
+def test_cli_artifacts_option_reads_and_writes_next_to_that_dir(model, tmp_path, monkeypatch):
     # fixedpoint.py --model esn --artifacts <dir>: weights from <dir>/esn, outputs in <dir>/../results/numerics.
+    # A variant id esn/a1-32 reads <dir>/esn/a1-32 and writes quant_esn_a1-32.*.
     import export
     rng = np.random.default_rng(11)
     names = export.ARRAY_NAMES["esn"]
@@ -198,18 +200,18 @@ def test_cli_artifacts_option_reads_and_writes_next_to_that_dir(tmp_path, monkey
         return {s: data.Split(s, r.standard_normal((6, 12, 6)).astype(np.float32), r.integers(0, 6, 6),
                               np.ones(6, dtype=np.int64)) for s in ("fit", "val", "test")}, {}
 
-    export.export_model("esn", arrays, fake_splits()[0]["test"].X, out_root=root, n_golden=2, norm_path=norm)
+    export.export_model(model, arrays, fake_splits()[0]["test"].X, out_root=root, n_golden=2, norm_path=norm)
     monkeypatch.setattr(data, "load_splits", fake_splits)
     monkeypatch.setattr(fp, "candidate_configs", lambda ranges: [fp.recommended_config(ranges)])
 
-    fp.main(["--model", "esn", "--artifacts", str(root)])
+    fp.main(["--model", model, "--artifacts", str(root)])
 
     out = tmp_path / "dryrun" / "results" / "numerics"
-    meta = json.loads((out / "quant_esn.json").read_text())
+    meta = json.loads((out / f"quant_{export.model_name(model)}.json").read_text())
     assert meta["artifacts"] == root.resolve().as_posix()
     assert meta["ranges"]["W_out"] == pytest.approx(float(np.abs(arrays["W_out"]).max()))
-    assert f"--artifacts {root.resolve().as_posix()}" in (out / "quant_esn.md").read_text()
-    fp.main(["--model", "esn", "--artifacts", str(root), "--report-only"])  # reads back from the same dir
+    assert f"--artifacts {root.resolve().as_posix()}" in (out / f"quant_{export.model_name(model)}.md").read_text()
+    fp.main(["--model", model, "--artifacts", str(root), "--report-only"])  # reads back from the same dir
     assert fp.out_dir_for(fp.ARTIFACTS_DIR) == fp.OUT_DIR == fp.out_dir_for(data.ARTIFACTS_DIR)
 
 

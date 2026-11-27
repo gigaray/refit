@@ -42,6 +42,33 @@ def test_run_writes_tables_and_figures(tmp_path):
         assert (out / f).stat().st_size > 0
 
 
+def test_variants_are_found_named_and_colored(tmp_path):
+    """artifacts/esn/<v>/ exports are models "esn/<v>": found, written as esn_<v> files, ESN-blue."""
+    root, out = tmp_path / "artifacts", tmp_path / "mc"
+    rng = np.random.default_rng(4)
+    X = rng.standard_normal((8, data.T, data.N_IN)).astype(np.float32)
+    y = rng.integers(0, data.N_CLASSES, 8)
+    norm = tmp_path / "norm.json"
+    norm.write_text("{}", encoding="utf-8")
+    for i, model in enumerate(["esn/a1-64", "esn/a1-32", "rnn"]):
+        export.export_model(model, _random_arrays(export.model_kind(model), seed=i), X, out_root=root,
+                            n_golden=2, norm_path=norm, leak={"esn/a1-32": 2.0 ** -5, "esn/a1-64": 2.0 ** -6}.get(model, 1.0))
+    (root / "esn" / "notes").mkdir()  # a dir without weights.npz is not a model
+    assert mc_compare.available_models(root) == ["esn/a1-32", "esn/a1-64", "rnn"]
+    assert [mc_compare.model_label(m) for m in ["esn/a1-32", "rnn"]] == ["ESN a1-32", "RNN"]
+    assert mc_compare.model_color("esn/a1-32") != mc_compare.model_color("esn/a1-64")
+    assert mc_compare.model_color("esn/other") == mc_compare.MODEL_COLORS["esn"]
+
+    results = mc_compare.run(mc_compare.available_models(root), X, y, out_dir=out, root=root,
+                             timing={"warmup": 1, "repeats": 1, "blas_threads": 1})
+    assert [r["leak"] for r in results] == [2.0 ** -5, 2.0 ** -6, 1.0]
+    assert results[0]["params"]["trainable"] == 6 * 64 + 6  # trainable set from the kind
+    rows = list(csv.DictReader(open(out / "summary.csv", encoding="utf-8")))
+    assert [r["model"] for r in rows] == ["esn/a1-32", "esn/a1-64", "rnn"]
+    for f in ["confusion_esn_a1-32.csv", "confusion_esn_a1-64.csv", "figures/confusion_esn_a1-32.png"]:
+        assert (out / f).stat().st_size > 0
+
+
 def _fake_splits(n=12, T=data.T, seed=5):
     rng = np.random.default_rng(seed)
     out = {}

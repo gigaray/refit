@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +13,9 @@ import data
 import export
 import fixedpoint
 import metrics
+
+
+COMMITTED_MODELS = ["rnn", "esn", "esn/a1-32", "esn/a1-64"]
 
 
 def _random_arrays(model, seed=0, n_h=64):
@@ -246,7 +250,7 @@ def test_readout_type_keeps_small_readouts_bit_identical():
     assert np.abs(fixedpoint.to_float(q, cfg.w_out.F) - big).max() <= cfg.w_out.lsb / 2
 
 
-@pytest.mark.parametrize("model", ["rnn", "esn"])
+@pytest.mark.parametrize("model", COMMITTED_MODELS)
 def test_committed_fixed_artifacts(model):
     """Committed weights_fixed.h and golden/fixed/ are current and meet spec section 6 on the golden set."""
     d = export.model_dir(model)
@@ -268,7 +272,7 @@ def test_committed_fixed_artifacts(model):
     assert np.mean(gq["classes_q"] == g["classes"]) >= 0.99
 
 
-@pytest.mark.parametrize("model", ["rnn", "esn"])
+@pytest.mark.parametrize("model", COMMITTED_MODELS)
 def test_committed_artifacts_consistent(model):
     d = export.model_dir(model)
     if not (d / "golden" / "manifest.json").is_file():
@@ -282,12 +286,52 @@ def test_committed_artifacts_consistent(model):
     g = export.load_golden(d / "golden")
     assert len(g["classes"]) == export.GOLDEN_N
     W = [a.astype(np.float64) for a in export.as_roles(model, arrays)]
-    _, Z = metrics.forward_batch(*W, g["inputs"].astype(np.float64))
+    _, Z = metrics.forward_batch(*W, g["inputs"].astype(np.float64), leak=export.load_leak(model))
     np.testing.assert_allclose(g["logits"], Z, atol=1e-5)
     np.testing.assert_array_equal(g["classes"], metrics.predict(Z))
     if (data.DATA_DIR / "test" / "y_test.txt").is_file():
         splits, _ = data.load_splits()
         np.testing.assert_array_equal(g["inputs"], splits["test"].X[: export.GOLDEN_N])
+
+
+# ---------------------------------------------------------------- model ids (variants such as esn/a1-32)
+
+
+def test_model_ids():
+    assert export.model_kind("rnn") == "rnn" and export.model_kind("esn/a1-32") == "esn"
+    assert export.model_name("esn/a1-32") == "esn_a1-32" and export.model_name("esn") == "esn"
+    assert export.model_dir("esn/a1-32", root=Path("r")) == Path("r") / "esn" / "a1-32"
+    for bad in ["lstm", "esn/", "esn/../rnn", "esn\a1", "/esn", "esn/a 1", ""]:
+        with pytest.raises(ValueError):
+            export.model_kind(bad)
+    with pytest.raises(KeyError):
+        export.check_arrays("esn/a1-32", _random_arrays("rnn"))  # variants keep their kind's array names
+
+
+@pytest.mark.parametrize("variant", ["a1-32", "a1-64"])
+def test_reexport_of_committed_variant_is_byte_identical(variant, tmp_path):
+    """export_model("esn/<v>") rebuilds Abhijit's committed artifacts/esn/<v>/ files exactly (manifests
+    up to source_commit), so the variant tooling writes the same files as a plain "esn" export."""
+    model = f"esn/{variant}"
+    src = export.model_dir(model)
+    if not (src / "golden" / "manifest.json").is_file():
+        pytest.skip(f"artifacts/{model} not exported")
+    root = tmp_path / "artifacts"
+    root.mkdir()
+    shutil.copy(data.NORM_PATH, root / "norm.json")
+    U = export.load_golden(src / "golden")["inputs"]
+    d = export.export_model(model, export.load_weights(model), U, out_root=root, norm_path=root / "norm.json",
+                            leak=export.load_leak(model))
+    assert d == root / "esn" / variant
+    files = sorted(p.relative_to(src) for p in src.rglob("*") if p.is_file() and p.name != "reservoir.json")
+    assert files == sorted(p.relative_to(d) for p in d.rglob("*") if p.is_file())
+    for f in files:
+        if f.name == "manifest.json":
+            a, b = (json.loads((x / f).read_text(encoding="utf-8")) for x in (src, d))
+            a.pop("source_commit"), b.pop("source_commit")
+            assert a == b, f
+        else:
+            assert (src / f).read_bytes() == (d / f).read_bytes(), f
 
 
 # ---------------------------------------------------------------- leak rate (plan task 2.5)

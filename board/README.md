@@ -29,7 +29,7 @@ vivado -mode batch -source create_block_design.tcl  # block design: PS + acceler
 vivado -mode batch -source build_bitstream.tcl      # synthesis, implementation, bitstream (~10 min)
 ```
 
-- For other weights, set `REFIT_MODEL_DIR` (e.g. `<repo>/artifacts/esn`) before `run_hls.tcl`, and use the
+- For other weights, set `REFIT_MODEL_DIR` (e.g. `<repo>/artifacts/esn/a1-32`) before `run_hls.tcl`, and use the
   matching `artifacts/<model>/golden/fixed/` in step 4.
 - Bitstream: `build/vivado/refit_esn.runs/impl_1/esn_system_wrapper.bit`; copy it as `refit_esn.bit` for
   step 2. Reports: `build/vivado/reports/`. XSA (only needed to regenerate the overlay):

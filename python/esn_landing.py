@@ -1,7 +1,7 @@
 """Run every check that waits on a newly exported model, in order (the "ESN landing" runner).
 
-When artifacts/esn/ appears (export.export_model("esn", ...)), this runs the queued reruns and stops at
-the first failure:
+For a newly exported model (default artifacts/esn/; --model esn/a1-32 for the variant in
+artifacts/esn/a1-32/), this runs the queued reruns and stops at the first failure:
 
   1. files     <dir>/<model>/ is complete; golden/ matches the current weight files and HW_CONFIG
   2. clipping  no weight saturates in its hardware type (export's WARNING; spec section 5)
@@ -16,11 +16,13 @@ the first failure:
                run_golden.tcl (csim, csynth). Overwrites build/hls_readout/readout_v1 and build/hls_top/golden.
 
 Usage:
+    python python/esn_landing.py --model esn/a1-32                    # artifacts/esn/a1-32
     python python/esn_landing.py                                      # artifacts/esn
     python python/esn_landing.py --artifacts build/esn_dryrun/artifacts --splits val
     python python/esn_landing.py --reexport --vitis
 
-Prints a summary and writes build/esn_landing/<model>_summary.json. Exit code 1 if any step failed.
+Prints a summary and writes build/esn_landing/<tag>_summary.json (tag = <artifacts parent>-<name>,
+name = esn_a1-32 for esn/a1-32). Exit code 1 if any step failed.
 Tool locations: g++ from PATH, else REFIT_GXX or E:/Tools/winlibs/mingw64/bin/g++.exe; Vitis headers
 REFIT_VITIS_INCLUDE (default E:/Xilinx/2026.1/Vitis/include); Vitis settings REFIT_VITIS_SETTINGS.
 """
@@ -56,7 +58,7 @@ REQUIRED = ["weights.npz", "weights.h", "weights.bin", "weights_fixed.h", "golde
 @dataclass
 class Ctx:
     model: str
-    root: Path                      # the artifacts dir (holds <model>/)
+    root: Path                      # the artifacts dir (holds <model>/; model is an id, e.g. esn/a1-32)
     splits_used: tuple[str, ...] = ("val", "test")
     reexport: bool = False
     vitis: bool = False
@@ -73,8 +75,8 @@ class Ctx:
         return self._splits
 
     def tag(self) -> str:
-        """Build subdir for this model dir, e.g. esn_dryrun-esn."""
-        return f"{self.root.resolve().parent.name}-{self.model}"
+        """Build subdir for this model dir, e.g. esn_dryrun-esn or refit-esn_a1-32."""
+        return f"{self.root.resolve().parent.name}-{export.model_name(self.model)}"
 
 
 def _result(ok: bool, detail: str, **extra) -> dict:
@@ -92,7 +94,9 @@ def step_files(ctx: Ctx) -> dict:
                             leak=export.load_leak(ctx.model, ctx.root))
     missing = [f for f in REQUIRED if not (d / f).is_file()]
     if missing:
-        return _result(False, f"missing in {mc_compare._display(d)}: {', '.join(missing)}")
+        found = mc_compare.available_models(ctx.root)
+        return _result(False, f"missing in {mc_compare._display(d)}: {', '.join(missing)} "
+                              f"(models under {mc_compare._display(ctx.root)}: {found})")
     problems = []
     man = json.loads((d / "golden" / "manifest.json").read_text(encoding="utf-8"))
     for name, w in man.get("weights", {}).items():
@@ -114,7 +118,7 @@ def step_clipping(ctx: Ctx) -> dict:
     arrays = export.load_weights(ctx.model, ctx.root)
     _, fmts, clipped = export.quantize_weights(ctx.model, arrays)
     ranges = {}
-    for hw_name, name, f in zip(export.FIXED_NAMES, export.ARRAY_NAMES[ctx.model], fmts):
+    for hw_name, name, f in zip(export.FIXED_NAMES, export.ARRAY_NAMES[export.model_kind(ctx.model)], fmts):
         ranges[name] = {"max_abs": float(np.abs(arrays[name]).max()), "type": str(f),
                         "limit": f.max_value, "clipped": clipped[hw_name]}
     text = ", ".join(f"{k} {v['max_abs']:.2f}" + (f" ({v['clipped']} clip)" if v["clipped"] else "")
@@ -153,7 +157,7 @@ def step_sweep(ctx: Ctx) -> dict:
     fixedpoint.write_outputs(res, out_dir)
     rec = next((r for r in res["rows"] if r["config"] == "rec" and r["split"] == ctx.splits_used[0]), None)
     what = f"rec config {ctx.splits_used[0]} agree {100 * rec['agreement']:.2f}%; " if rec else ""
-    return _result(True, f"{what}wrote {fixedpoint._display(out_dir)}/quant_{ctx.model}.*")
+    return _result(True, f"{what}wrote {fixedpoint._display(out_dir)}/quant_{export.model_name(ctx.model)}.*")
 
 
 def step_mc(ctx: Ctx) -> dict:
@@ -279,7 +283,7 @@ def run_steps(ctx: Ctx, steps=None, keep_going: bool = False) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--model", default="esn", choices=sorted(export.ARRAY_NAMES))
+    ap.add_argument("--model", default="esn", help="model id: esn (default), rnn or a variant such as esn/a1-32")
     ap.add_argument("--artifacts", type=Path, default=data.ARTIFACTS_DIR,
                     help="directory holding <model>/ (default: artifacts/)")
     ap.add_argument("--splits", default="val,test",
@@ -289,6 +293,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--vitis", action="store_true", help="also run the Vitis HLS scripts (slow)")
     ap.add_argument("--keep-going", action="store_true", help="run every step even after a failure")
     args = ap.parse_args(argv)
+    try:
+        export.model_kind(args.model)
+    except ValueError as e:
+        ap.error(str(e))
     splits_used = tuple(s.strip() for s in args.splits.split(",") if s.strip())
     bad = set(splits_used) - {"fit", "val", "test"}
     if bad or not splits_used:

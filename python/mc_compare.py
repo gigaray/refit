@@ -1,6 +1,6 @@
 """MC comparison of exported models on the test set (task 1.6; context doc section 4).
 
-Loads every model exported to artifacts/<model>/ (weights.npz, via export.load_weights), evaluates it
+Loads every model exported to artifacts/<id>/ (weights.npz, via export.load_weights), evaluates it
 on the test split, and times it at batch size 1 with the shared NumPy loop (metrics.forward_window,
 float32, BLAS pinned to 1 thread). ESN and RNN go through exactly the same code path; only the weights
 differ. Hidden size is matched (64) per the spec; a MAC-budget comparison is a separate, later step.
@@ -8,16 +8,16 @@ differ. Hidden size is matched (64) per the spec; a MAC-budget comparison is a s
 Writes:
     results/mc/summary.csv                one row per model: accuracy, macro-F1, params, MACs, latency
     results/mc/per_class_f1.csv           class x model
-    results/mc/confusion_<model>.csv      rows = true class, cols = predicted
+    results/mc/confusion_<name>.csv       rows = true class, cols = predicted (name = esn_a1-32 for esn/a1-32)
     results/mc/summary.json               everything above + timing spread, machine, weight hashes
     results/mc/figures/summary.png        accuracy / macro-F1, per-class F1, latency
-    results/mc/figures/confusion_<model>.png
+    results/mc/figures/confusion_<name>.png
 
 Latency is a host-CPU measurement of the float NumPy reference loop (not ARM, not FPGA).
 
 Usage:
-    python python/mc_compare.py            # all exported models
-    python python/mc_compare.py rnn        # just these
+    python python/mc_compare.py            # all exported models: rnn, esn, and variants esn/<v>/
+    python python/mc_compare.py rnn esn/a1-32   # just these (model ids, export.model_kind)
     python python/mc_compare.py --artifacts build/esn_dryrun/artifacts   # models exported elsewhere
 
 Outputs go to <artifacts>/../results/mc/, i.e. results/mc/ for the repo's artifacts/; a dry-run export
@@ -61,7 +61,9 @@ def _display(path: Path) -> str:
 TRAINABLE = {"esn": ("W_out", "b_out"), "rnn": export.ARRAY_NAMES["rnn"]}
 
 # Fixed color per model (categorical slots 1 and 2 of the reference palette, validated all-pairs).
-MODEL_COLORS = {"esn": "#2a78d6", "rnn": "#eb6834"}
+# ESN variants are shades of the ESN blue, fixed per variant (color follows the model, not its position);
+# #0f4a96 vs #2a78d6: OKLab dE 15.8, mostly lightness. Other variants fall back to their kind's color.
+MODEL_COLORS = {"esn": "#2a78d6", "rnn": "#eb6834", "esn/a1-32": "#2a78d6", "esn/a1-64": "#0f4a96"}
 INK, INK_2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e1e0d9", "#fcfcfb"
 SEQ_BLUE = ["#fcfcfb", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 
@@ -69,7 +71,23 @@ TIMING = {"warmup": 50, "repeats": 5, "blas_threads": 1}
 
 
 def available_models(root: Path = data.ARTIFACTS_DIR) -> list[str]:
-    return [m for m in sorted(export.ARRAY_NAMES) if (Path(root) / m / "weights.npz").is_file()]
+    """Model ids with a weights.npz under root: <kind>/ and one level of variants <kind>/<v>/."""
+    out = []
+    for kind in sorted(export.ARRAY_NAMES):
+        if (Path(root) / kind / "weights.npz").is_file():
+            out.append(kind)
+        out += sorted(f"{kind}/{p.parent.name}" for p in (Path(root) / kind).glob("*/weights.npz"))
+    return out
+
+
+def model_color(model: str) -> str:
+    return MODEL_COLORS.get(model, MODEL_COLORS[export.model_kind(model)])
+
+
+def model_label(model: str) -> str:
+    """Figure label: "RNN", "ESN", "ESN a1-32"."""
+    kind = export.model_kind(model)
+    return " ".join([kind.upper(), *model.split("/")[1:]])
 
 
 def _sha256(path: Path) -> str:
@@ -94,7 +112,7 @@ def evaluate_model(model: str, X: np.ndarray, y: np.ndarray, root: Path = data.A
         "dims": {"n_in": n_in, "n_h": n_h, "n_out": n_out, "T": int(X.shape[1])},
         "leak": leak,
         "test": cls,
-        "params": metrics.param_counts(arrays, trainable=TRAINABLE[model]),
+        "params": metrics.param_counts(arrays, trainable=TRAINABLE[export.model_kind(model)]),
         "macs": metrics.mac_counts(n_in, n_h, n_out, int(X.shape[1])),
         "latency_us": t,
         "weights_npz_sha256": _sha256(export.model_dir(model, root) / "weights.npz"),
@@ -124,7 +142,7 @@ def write_tables(results: list[dict], out_dir: Path) -> None:
         for i, name in enumerate(data.CLASS_NAMES):
             w.writerow([name] + [f"{r['test']['per_class_f1'][i]:.4f}" for r in results])
     for r in results:
-        with open(out_dir / f"confusion_{r['model']}.csv", "w", newline="", encoding="utf-8") as f:
+        with open(out_dir / f"confusion_{export.model_name(r['model'])}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["true\\pred"] + list(data.CLASS_NAMES))
             for name, row in zip(data.CLASS_NAMES, r["test"]["confusion"]):
@@ -146,7 +164,7 @@ def _style(ax) -> None:
 
 def plot_summary(results: list[dict], path: Path) -> None:
     models = [r["model"] for r in results]
-    colors = [MODEL_COLORS[m] for m in models]
+    colors = [model_color(m) for m in models]
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.8), gridspec_kw={"width_ratios": [1, 1.6, 1]})
     fig.patch.set_facecolor(SURFACE)
 
@@ -157,7 +175,7 @@ def plot_summary(results: list[dict], path: Path) -> None:
     for j, r in enumerate(results):
         xs = np.arange(2) + (j - (k - 1) / 2) * width
         vals = [r["test"]["accuracy"], r["test"]["macro_f1"]]
-        ax.bar(xs, vals, width * 0.92, color=colors[j], label=r["model"].upper(), zorder=2)
+        ax.bar(xs, vals, width * 0.92, color=colors[j], label=model_label(r["model"]), zorder=2)
         for x, v in zip(xs, vals):
             ax.text(x, v + 0.01, f"{v:.3f}", ha="center", va="bottom", fontsize=8, color=INK)
     ax.set_xticks(range(2), ["accuracy", "macro-F1"])
@@ -170,7 +188,7 @@ def plot_summary(results: list[dict], path: Path) -> None:
     ys = np.arange(data.N_CLASSES)[::-1]
     for j, r in enumerate(results):
         ax.scatter(r["test"]["per_class_f1"], ys + (j - (k - 1) / 2) * 0.18, s=40, color=colors[j],
-                   edgecolor=SURFACE, linewidth=1.5, zorder=3, label=r["model"].upper())
+                   edgecolor=SURFACE, linewidth=1.5, zorder=3, label=model_label(r["model"]))
     ax.set_yticks(ys, data.CLASS_NAMES)
     ax.set_xlim(min(0.5, min(min(r["test"]["per_class_f1"]) for r in results) - 0.05), 1.02)
     ax.xaxis.grid(True, color=GRID, lw=0.6, zorder=0)
@@ -184,7 +202,7 @@ def plot_summary(results: list[dict], path: Path) -> None:
         ax.plot([lat["p25"], lat["p75"]], [j, j], color=colors[j], lw=6, solid_capstyle="round", zorder=2)
         ax.scatter([lat["median"]], [j], s=60, color=SURFACE, edgecolor=colors[j], linewidth=2, zorder=3)
         ax.text(lat["median"], j + 0.12, f"{lat['median']:.0f} µs", ha="center", fontsize=8, color=INK)
-    ax.set_yticks(range(k), [m.upper() for m in models])
+    ax.set_yticks(range(k), [model_label(m) for m in models])
     ax.set_ylim(-0.6, k - 0.4)
     ax.set_xlim(0, 1.12 * max(r["latency_us"]["p95"] for r in results))
     ax.xaxis.grid(True, color=GRID, lw=0.6, zorder=0)
@@ -223,7 +241,7 @@ def plot_confusion(r: dict, path: Path) -> None:
     for s in ax.spines.values():
         s.set_visible(False)
     acc = r["test"]["accuracy"]
-    ax.set_title(f"{r['model'].upper()} test confusion (counts; shade = row share), acc {acc:.3f}",
+    ax.set_title(f"{model_label(r['model'])} test confusion (counts; shade = row share), acc {acc:.3f}",
                  fontsize=9, loc="left", color=INK)
     cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
     cb.outline.set_visible(False)
@@ -247,7 +265,7 @@ def run(models: list[str], X: np.ndarray, y: np.ndarray, out_dir: Path = OUT_DIR
     figs.mkdir(parents=True, exist_ok=True)
     plot_summary(results, figs / "summary.png")
     for r in results:
-        plot_confusion(r, figs / f"confusion_{r['model']}.png")
+        plot_confusion(r, figs / f"confusion_{export.model_name(r['model'])}.png")
     summary = {
         "task": "1.6 MC comparison (matched hidden size)",
         "split": "test",
@@ -266,16 +284,18 @@ def run(models: list[str], X: np.ndarray, y: np.ndarray, out_dir: Path = OUT_DIR
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("models", nargs="*", help="esn and/or rnn; default: every model exported under artifacts/")
+    ap.add_argument("models", nargs="*", help="model ids (rnn, esn, esn/a1-32, ...); "
+                                              "default: every model exported under artifacts/")
     ap.add_argument("--repeats", type=int, default=TIMING["repeats"])
     ap.add_argument("--artifacts", type=Path, default=data.ARTIFACTS_DIR,
                     help="directory holding <model>/weights.npz (default: artifacts/); "
                          "results go to <artifacts>/../results/mc/")
     args = ap.parse_args(argv)
-    bad = set(args.models) - set(export.ARRAY_NAMES)
-    if bad:
-        ap.error(f"unknown model(s) {sorted(bad)}; choose from {sorted(export.ARRAY_NAMES)}")
     root = args.artifacts
+    found = available_models(root)
+    bad = sorted(set(args.models) - set(found))
+    if bad:
+        ap.error(f"no weights.npz for {bad} under {_display(root)}; found {found}")
     models = args.models or available_models(root)
     out_dir = out_dir_for(root)
     splits, _ = data.load_splits()

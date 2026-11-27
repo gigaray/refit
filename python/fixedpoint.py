@@ -17,6 +17,8 @@ Emulates the `ap_fixed` arithmetic the HLS kernels use, with integers:
   (a = 1) is the plain update, bit for bit.
 
 The sweep that uses this model is `python python/fixedpoint.py --model rnn` (see `main`).
+`--model` takes a model id (export.model_kind): rnn, esn or a variant such as esn/a1-32; outputs are
+quant_<name>.* with name = esn_a1-32 for esn/a1-32.
 `--artifacts <dir>` reads <dir>/<model>/weights.npz instead of artifacts/ and writes to
 <dir>/../results/numerics/ (results/numerics/ for the repo's artifacts/).
 """
@@ -609,12 +611,17 @@ def sweep(model: str, splits_used=("val", "test"), only: str | None = None, log=
             "fit_float_stats": fit_ref["stats"], "rows": rows, "configs": details}
 
 
+def _out_name(model: str) -> str:
+    import export
+    return export.model_name(model)
+
+
 def write_outputs(res: dict, out_dir: Path = OUT_DIR) -> None:
     import csv
     import json
     import platform
     out_dir.mkdir(parents=True, exist_ok=True)
-    model = res["model"]
+    model = _out_name(res["model"])
     with open(out_dir / f"quant_{model}.csv", "w", newline="") as f:
         keys = list(dict.fromkeys(k for r in res["rows"] for k in r))
         w = csv.DictWriter(f, fieldnames=keys)
@@ -736,7 +743,8 @@ def recommendation(by: dict, rg: dict) -> list[str]:
 def main(argv: list[str] | None = None) -> None:
     import argparse
     ap = argparse.ArgumentParser(description="Fixed-point quantization sweep (plan task 2.2).")
-    ap.add_argument("--model", default="rnn", help="artifacts/<model>/weights.npz (rnn or esn)")
+    ap.add_argument("--model", default="rnn",
+                    help="model id: rnn, esn or a variant such as esn/a1-32 (artifacts/<id>/weights.npz)")
     ap.add_argument("--artifacts", type=Path, default=ARTIFACTS_DIR,
                     help="directory holding <model>/weights.npz (default: artifacts/); "
                          "outputs go to <artifacts>/../results/numerics/")
@@ -745,21 +753,22 @@ def main(argv: list[str] | None = None) -> None:
                     help="rebuild quant_<model>.md from the saved .csv and .json without rerunning")
     args = ap.parse_args(argv)
     out_dir = out_dir_for(args.artifacts)
+    name = _out_name(args.model)
     if args.report_only:
         import csv
         import json
-        meta = json.loads((out_dir / f"quant_{args.model}.json").read_text())
-        with open(out_dir / f"quant_{args.model}.csv", newline="") as f:
+        meta = json.loads((out_dir / f"quant_{name}.json").read_text())
+        with open(out_dir / f"quant_{name}.csv", newline="") as f:
             rows = [{k: (v if k in ("config", "split") else float(v) if v else 0.0) for k, v in r.items()}
                     for r in csv.DictReader(f)]
-        (out_dir / f"quant_{args.model}.md").write_text(markdown({**meta, "rows": rows}))
-        print(f"rebuilt {_display(out_dir)}/quant_{args.model}.md")
+        (out_dir / f"quant_{name}.md").write_text(markdown({**meta, "rows": rows}))
+        print(f"rebuilt {_display(out_dir)}/quant_{name}.md")
         return
     res = sweep(args.model, only=args.only, artifacts=args.artifacts)
     if args.only:
         return
     write_outputs(res, out_dir)
-    print(f"wrote {_display(out_dir)}/quant_{args.model}.csv, .json and .md")
+    print(f"wrote {_display(out_dir)}/quant_{name}.csv, .json and .md")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ set part "xck26-sfvc784-2LV-c"
 set clk_period 10.0
 
 # Weights compiled into the IP: <model_dir>/weights_fixed.h from python/export.py.
-# Default is the RNN; for the ESN set REFIT_MODEL_DIR=<repo>/artifacts/esn.
+# Default is the RNN; for the ESN set REFIT_MODEL_DIR=<repo>/artifacts/esn/a1-32 (or esn/a1-64).
 set model_dir [file join $repo artifacts rnn]
 if {[info exists ::env(REFIT_MODEL_DIR)]} { set model_dir [file normalize $::env(REFIT_MODEL_DIR)] }
 set cflags "-std=c++14 -I[file join $repo hls common] -I$model_dir"
