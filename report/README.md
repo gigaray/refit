@@ -12,9 +12,23 @@ a P0 deliverable in the project plan §13) and the final presentation (plan §11
 | Folder | Holds | Now |
 |---|---|---|
 | `proposal/` | the submitted project proposal, for reference (research question, MC / DC method, scope, work assignments) | `f26-AIAD-ReFIT-proposal-03d.docx.pdf` |
-| `paper/` | the final report: source files and the exported PDF | empty (format to decide) |
-| `slides/` | the final presentation | empty (format to decide) |
-| `figures/` | figures for the paper and slides, with the scripts that make them | empty |
+| `doc/` | the working draft of the report: Word (.docx), single column, edited with tracked changes | empty |
+| `paper/` | the final report: the two-column version (.docx) and its exported PDF | empty |
+| `slides/` | the final presentation (.pptx): a subset of the report, plus diagrams that suit slides better than the report | empty |
+| `figures/` | figures for the report and slides, with the scripts that make them | empty |
+| `website/` | **stretch goal:** the report as a web page, reusing its text and figures | empty |
+
+"Report" and "paper" mean the same document here: `doc/` holds the draft, `paper/` the final two-column version.
+
+## Proposed sections of the report
+
+Abstract · Introduction · Preliminaries / Background · Method / System / Approach · Evaluation / Experiments ·
+Results / Discussion · Applications · Future Work · Conclusion · Acknowledgements · References · GenAI statement.
+
+Notes so far:
+- **Preliminaries / Background** includes the UCI HAR dataset, and the framing: human movement can be modeled and
+  analyzed as a dynamical system; a reservoir is itself a dynamical system, which suits RC to robotics, soft
+  robotics in particular (references to be added).
 
 ## Proposed rules
 
@@ -28,8 +42,8 @@ a P0 deliverable in the project plan §13) and the final presentation (plan §11
 
 ## To decide in the review
 
-1. **Format of the paper:** LaTeX (Overleaf can sync with this GitHub repo), Markdown, or Word. Text formats
-   (LaTeX, Markdown) show changes line by line in git; Word files are binary and do not.
-2. **Format of the slides:** PowerPoint, Google Slides (exported PDF here), or LaTeX Beamer.
-3. **Who writes which section,** e.g. following the proposal's work assignments.
-4. **The folder name** `report/`.
+1. **Formats (proposed by Abhi):** report in Word (.docx), first single column, then two columns (the proposal's
+   layout); slides in PowerPoint (.pptx). No LaTeX, for time. Word and PowerPoint files are binary, so git shows no
+   line-by-line changes: commit at milestones with a clear message.
+2. **Who writes which section,** e.g. following the proposal's work assignments.
+3. **The folder name** `report/`.
