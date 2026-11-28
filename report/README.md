@@ -35,20 +35,29 @@ included, with the two-slide starting deck.
 
 ### 2. Editing
 
-- **The .docx and .pptx files are the source now.** Edit them directly in Word and PowerPoint.
-- **Word: turn on Track Changes** (Review → Track Changes), and use comments for questions, so everyone can see
-  what changed and who changed it.
-- **One person edits a file at a time.** Word and PowerPoint files are binary: git cannot merge two people's
-  edits to the same file. Pull before you start, say in the team chat which file you are editing, and commit
-  and push when you stop.
-- **Commit at milestones,** with a message that says what changed (e.g. "report: section 4 tables filled";
-  "slides: results slides 8–9"). git cannot show line-by-line changes for these files.
+Word and PowerPoint files are binary: git cannot merge two people's edits to the same file. So the team edits a
+**shared online copy**, and git keeps **milestone snapshots**.
+
+- **Day to day: a shared online copy.** The .docx and .pptx live in one shared folder, in **OneDrive** (Word and
+  PowerPoint Online) or **Google Drive** (Google Docs and Slides); the team picks one. All three of us edit the
+  same files there, at the same time if needed.
+  - OneDrive keeps the Word and PowerPoint formatting as is. Google Docs converts the files: the report came from
+    Google Docs, so it should convert cleanly, but the slides' "Lines" theme fonts may change.
+- **Turn on change tracking** (Word: Review → Track Changes; Google Docs: Suggesting mode), and use comments for
+  questions, so everyone can see what changed and who changed it. The service's version history keeps every
+  earlier version.
+- **Milestones: snapshot into git.** One person (Abhi) downloads the current files as .docx / .pptx and commits
+  them here, after each drafted section and for the final version, with a message that says what changed (e.g.
+  "report: section 4 tables filled"; "slides: results slides 8–9"). git cannot show line-by-line changes for
+  these files, so the message matters. Nobody edits the copies in this folder directly: they are snapshots of
+  the shared copy.
 - **Fonts:** the deck uses the "Lines" theme fonts (Univers Condensed, Arial Nova Light). Where they are not
   installed (e.g. Google Slides, LibreOffice), similar fonts are substituted and line breaks can move.
 
 ### 3. Changes made with Claude (Claude Code, for Abhi)
 
-- Claude **reads** the .docx and .pptx directly (text, tracked changes, comments, slide titles and layouts).
+- Claude **reads** the committed snapshots, or a copy downloaded from the shared folder (text, tracked changes,
+  comments, slide titles and layouts).
 - Claude **does not repack** these files. Its changes come either as text to paste in, or as a small script
   that edits the **existing** file in place (never regenerates it). Abhi runs such scripts; Claude does not run
   scripts in this project.
@@ -81,6 +90,7 @@ Notes so far:
 ## To decide in the review
 
 1. **Formats (proposed by Abhi):** report in Word (.docx), starting from the proposal's two-column layout;
-   slides in PowerPoint (.pptx). No LaTeX, for time. See "Workflow" above for working with binary files in git.
-2. **Who writes which section,** e.g. following the proposal's work assignments.
-3. **The folder name** `report/`.
+   slides in PowerPoint (.pptx). No LaTeX, for time.
+2. **Shared folder:** OneDrive or Google Drive (see "Workflow").
+3. **Who writes which section,** e.g. following the proposal's work assignments.
+4. **The folder name** `report/`.
