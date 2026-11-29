@@ -378,9 +378,9 @@ Spec §2 now defines the ESN as **leaky**, x = (1 − a)·x + a·tanh(…) with 
 | CPU latency per window, median, like for like (Ronnie's PC: AMD Ryzen 7 9800X3D, float32 NumPy, batch 1, 1 BLAS thread) | 458.5 µs | 456.1 µs | 298.6 µs | `results/mc/summary.csv` |
 | CPU latency per window, median, this laptop (Intel Core Ultra 5 135H) | 503 µs | 501 µs | not measured | `metrics` timing in `final` |
 | CPU p95 latency (Ronnie's PC) | 600.7 µs | 497.0 µs | 328.0 µs | `results/mc/summary.csv` |
-| CPU batch throughput, peak memory | to measure | to measure | to measure | `metrics` / tracemalloc |
+| CPU batch throughput, peak memory | v1.1 (Table 23 row 12) | same | same | `metrics` / tracemalloc |
 | Arm Cortex-A53 on the KR260, NumPy, per window | 14,569 µs | 14,646 µs | 7,911 µs | board report §4 |
-| Arm Cortex-A53 on the KR260, C/C++ RC-ARM (`arm/`), per window | pending on the board (plan 4.2); x86 golden test passes, 64 / 64 (f99f4dc) | same | same | `arm/README.md` |
+| Arm Cortex-A53 on the KR260, C/C++ RC-ARM (`arm/`), per window, median of 1,000 runs (1 thread, batch 1) | 3,218.9 µs (p5–p95 3,149.6–3,264.8) | 3,087.2 µs (3,016.6–3,247.8) | 3,190.7 µs (3,178.6–3,213.8) | `arm/arm-tests.md` (Tamjid, 360cc10), "Performance Benchmark Tests"; golden 64 / 64 for all three models on the board |
 | FPGA latency per window | 27,862 cycles (co-sim, bit-exact); 278.83 µs kernel on the board | same | 27,862 cycles; 278.97 µs kernel | `results/reports/top/summary.md`; board report §1 |
 | FPGA initiation interval | one window at a time: interval = latency (28,109 cycles, csynth) | same | same | `results/reports/top/summary.md`; board report §1 |
 | FPGA clock, timing slack | 100 MHz; est. Fmax 137 MHz (csynth); post-implementation WNS +3.348 ns, WHS +0.010 ns, 0 critical warnings | 100 MHz; 137 MHz; WNS +2.652 ns, WHS +0.011 ns, 0 critical warnings | 100 MHz; 137 MHz; WNS +3.683 ns, WHS +0.011 ns, 0 critical warnings | `results/reports/top/summary.md`; board report §2 |
@@ -434,18 +434,18 @@ RNN = the committed model (test 0.857, on the FPGA), except the training rows, w
 | **Measured** | Power (whole module, idle 3.30 W); energy per window | 3.42 / 3.43 W; 954 / 956 µJ, 33 / 36 µJ above idle | 3.42 W; 954 µJ, 33 µJ above idle | equal (within the sensor's ±3 µJ) | board; board report §3 |
 | **Measured** | Weights as compile-time constants | yes: `weights_fixed.h` | yes: `weights_fixed.h` | equal in practice: the same latency, about the same resources | board, Vivado; board report §1–2 |
 | Computed | Inference MACs, memory | identical at density 1, + 1.4% additional for leaky | — | equal | Tables 16–17 |
-| **Pending (v1.0)** | CPU batch throughput, peak memory | to measure | to measure | — | Table 18 |
-| **Pending (v1.0)** | Arm Cortex-A53, C/C++ RC-ARM (`arm/`), per window | to measure on the board (plan 4.2) | to measure | — | x86 golden test passes for all three models (f99f4dc, `arm/README.md`) |
+| Moved to v1.1 (Table 23 row 12) | CPU batch throughput, peak memory | not measured | not measured | — | Table 18 |
+| **Measured** | Arm Cortex-A53, C/C++ RC-ARM (`arm/`), per window | 3,087 / 3,219 µs | 3,191 µs | equal (within 4%; same MACs) | board; `arm/arm-tests.md` (360cc10) |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Sparse reservoir (density d; Table 23 row 1) | possible, because W_res is frozen | not applicable (W_rec is trained dense) | ESN, in principle | — |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Constant-coefficient W_res (Table 23 row 3): an ESN-only saving would need this or a sparse design; with both models' weights as constants today, they come out equal | possible | not applicable to a retrainable design | ESN, in principle | — |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Readout-only retraining on the device, e.g. per user (Table 23 row 4) | 390 values; datapath unchanged | every weight | ESN, in principle | — |
 
 - **Measured ESN advantages (v1.0):** training time, training stability and the number of values trained (laptop).
-- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64), and CPU latency (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53, both in NumPy).
-- **Measured equal:** fixed-point agreement, FPGA latency (278.8–279.0 µs) and interval, timing at 100 MHz, DSP and BRAM, energy per window. LUT and FF differ by 0.1–11%.
-- **Pending in v1.0:** CPU batch throughput and peak memory, and the C/C++ RC-ARM on the A53 (plan 4.2). Until it is measured, the A53 numbers and the FPGA's 52–53× speed-up over the A53 are against NumPy, not C/C++.
+- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64), and CPU latency in NumPy (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53). In C/C++ on the A53 the latency is equal, so the NumPy gap is Python overhead, not arithmetic.
+- **Measured equal:** fixed-point agreement, FPGA latency (278.8–279.0 µs) and interval, A53 C/C++ latency (3,087–3,219 µs), timing at 100 MHz, DSP and BRAM, energy per window. LUT and FF differ by 0.1–11%.
+- **C/C++ RC-ARM on the A53 (plan 4.2), measured 2026-11-28** (`arm/arm-tests.md`): the FPGA kernel is ≈ 11.1–11.5× faster than C/C++ on the A53 (and 28–53× faster than NumPy there). CPU batch throughput and peak memory moved to v1.1 (Table 23 row 12).
 - **In principle only:** the ESN's possible hardware advantages (sparse or constant-coefficient W_res, readout-only retraining) are set for v1.1 testing (Table 23).
-- The board numbers (A53 NumPy, kernel and end-to-end latency, post-implementation resources and timing, power and energy) are from Ronnie's board report, `results/reports/board/summary.md` (758e394). Ronnie checked Table 20 against the raw logs (PR #11 review).
+- The board numbers (A53 NumPy, kernel and end-to-end latency, post-implementation resources and timing, power and energy) are from Ronnie's board report, `results/reports/board/summary.md` (758e394). The A53 C/C++ numbers are from Tamjid's `arm/arm-tests.md` (360cc10). Ronnie checked Table 20 against the raw logs (PR #11 review).
 
 ## From the laptop to the FPGA: what the steps are (2026-11-26)
 
@@ -495,7 +495,7 @@ So for the FPGA the question is: **after all that rounding, does the model still
 
 - **The leak costs no clock cycles:** all three models have the same latency. Only the compiled-in weight ROMs differ, which is why FF, LUT and BRAM move a little between models.
 - All three use under 7% of any K26 resource (1,248 DSP, 234,240 FF, 117,120 LUT, 288 BRAM_18K).
-- Per window: 278.8 µs measured on the board (kernel) vs. about 500 µs in NumPy on the laptop (Table 15), 456–459 µs on Ronnie's PC, and about 14.6 ms in NumPy on the board's Arm A53 (Table 20; the C/C++ RC-ARM is not measured on the board yet).
+- Per window: 278.8 µs measured on the board (kernel) vs. about 500 µs in NumPy on the laptop (Table 15), 456–459 µs on Ronnie's PC, about 14.6 ms in NumPy and 3.1–3.2 ms in C/C++ on the board's Arm A53 (Table 20).
 - Post-implementation resources (Vivado, Table 20) are lower than these HLS estimates: 2 BRAM18 and about 7,000 LUT for every model.
 
 ### What the laptop checks were for
@@ -523,6 +523,7 @@ The first round (v1.0) is: val pick → test → export → FPGA, for the leaky 
 | 9 | Reservoir kernel speed-up (adder tree with double buffering ~95 µs; 4 neurons per cycle ~35 µs; rough estimates, not synthesized) | HLS kernel only; must stay bit-exact against `golden/fixed/` (`hls/top/golden_tb.cpp`) | Ronnie, note 7 |
 | 10 | Seed study on test: seeds 0–9 per leak rate, val-picked settings, test mean ± sd, no re-picking, no exports | None in hardware (the FPGA stays on seed 0); needs `esn.py final --seed` | Ronnie, note 3; "Proposed, not decided" under the Q9 test results |
 | 11 | Select settings by the 10-seed mean val acc, not seed 0's | None in hardware; changes how a setting is picked | "Proposed, not decided" under the Q9 test results |
+| 12 | CPU batch throughput and peak memory, all three models (`metrics` / tracemalloc) | None in hardware; fills the "to measure" row of Table 18 | Tables 18 and 20 (moved from v1.0 to v1.1 by the user, 2026-11-28) |
 
 - **Why the seed study (row 10) waits (decided by the user, 2026-11-27):** it changes nothing on the path to the FPGA. Steps 1–5 are done, and step 6 (the board) uses only the seed-0 exports, which exist. It would only add a spread (mean ± sd) to the reported test accuracy. Until then, the report says the ESN test numbers are from one reservoir draw (seed 0), and that the 10-seed spread on val is about ±0.02 (Table 12).
 - Table 11 keeps the detail for rows 1 and 5–7 (density d, mask drawing, memory).
