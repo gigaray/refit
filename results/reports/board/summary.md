@@ -1,10 +1,10 @@
-# KR260 board results: RNN and both ESNs on the FPGA and the Arm A53 (plan tasks 4.3, 4.5, 4.6)
+# KR260 board results: RNN and both ESNs on the FPGA and the Arm A53 (plan tasks 4.3, 4.5, 4.6, 4.7)
 
 **Labels:** **board measurements** on Ronnie's KR260 (K26 SOM, `xck26-sfvc784-2LV-c`), Ubuntu 24.04.5, kernel
 6.8.0-1036-xilinx, PL clock 100 MHz (`pl0_ref` read back as 99.999999 MHz) · bitstreams from Vivado 2026.1
 (Build 6511674) with `main`'s `hls/top/` and `vivado/` scripts (unchanged since e16aa09) · **post-implementation**
-figures are Vivado reports of those same bitstreams (estimates where marked) · measured 2026-11-25 and 2026-11-26
-(US Pacific) · loading and test tools: `board/README.md` (`board_golden.py`, `board_timing.c`,
+figures are Vivado reports of those same bitstreams (estimates where marked) · measured 2026-11-25, 2026-11-26 and
+2026-11-28 (US Pacific) · loading and test tools: `board/README.md` (`board_golden.py`, `board_timing.c`,
 `power_sample.py`), with `REFIT_MODEL_DIR` set to the model below when building.
 
 | | RNN | ESN a = 1/32 | ESN a = 1/64 |
@@ -91,7 +91,41 @@ test windows, 50 warm-up windows, 5 repeats.
   On the FPGA the blend costs no cycles.
 - Energy, RNN only: the NumPy loop draws 3.50 W at 7,894 µs per window (starter kit loaded), which is 27.6 mJ for
   the whole SOM, 29× the FPGA's 954 µJ, and 1.74 mJ above idle (3.28 W), 52× the FPGA's 33 µJ.
-- The C++ RC-ARM measurement (`arm/test_esn_arm benchmark`) is a separate task (plan 4.2).
+- The C++ RC-ARM latency (`arm/test_esn_arm benchmark`, team board) is in `arm/arm-tests.md` (plan 4.2); its
+  test-set accuracy is in section 5.
+
+## 5. Test-set accuracy measured on the hardware (all 2,947 test windows)
+
+Every test window (normalized as in spec section 1) went through the FPGA and through the C++ RC-ARM, and the
+predicted classes were scored against the true labels. Before this, the hardware accuracy came from the
+fixed-point emulation plus the 64 golden windows. **Board measurements**, 2026-11-28, Ronnie's KR260.
+
+| | RNN | ESN a = 1/32 | ESN a = 1/64 |
+|---|---|---|---|
+| **FPGA** accuracy (macro-F1) | **0.8571** (0.8553) | **0.8154** (0.8116) | **0.7910** (0.7722) |
+| FPGA logits bit-exact vs. the fixed-point emulation | 2,947 / 2,947 (0 LSB) | 2,947 / 2,947 (0 LSB) | 2,947 / 2,947 (0 LSB) |
+| FPGA class register + `ap_vld` vs. the emulation | 2,947 / 2,947 | 2,947 / 2,947 | 2,947 / 2,947 |
+| FPGA same class as float | 2,947 / 2,947 | 2,946 / 2,947 (window 1182) | 2,945 / 2,947 (windows 259, 2536) |
+| **C++ RC-ARM** accuracy (macro-F1) | **0.8571** (0.8553) | **0.8154** (0.8116) | **0.7910** (0.7722) |
+| RC-ARM same class as float | 2,947 / 2,947 | 2,947 / 2,947 | 2,947 / 2,947 |
+| RC-ARM max \|z − z_ref\| vs. float64, all windows | 1.1e-5 | 1.6e-6 | 6.0e-7 |
+| float accuracy (x86, `results/mc/`) | 0.8571 | 0.8154 | 0.7910 |
+
+- **Accuracy is unchanged on both platforms.** The FPGA reproduces the emulation bit for bit, so its few class
+  differences from float are exactly the ones `results/numerics/quant_*.md` predicted. They cancel out: ESN 1/32
+  window 1182 (true class 1) is wrong in both (float 0, FPGA 2); for ESN 1/64 the FPGA gets window 259 right
+  (float 4, FPGA 2 = true) and window 2536 wrong (float 2 = true, FPGA 0). So the number of correct windows,
+  and the accuracy, are the same as float.
+- FPGA: bitstreams built from `main` (RNN: cd76e55, `build/verify_main/pkg/`; ESNs: after PR #10,
+  `build/kr260_pkg_esn_a1-*/`), installed as Kria apps `refit-esn`, `refit-esn-a1-32`, `refit-esn-a1-64`;
+  `board/board_golden.py <golden/fixed> 2947 --save <dir>`. Inputs are the fixed-point inputs (`inputs_q.bin`).
+- RC-ARM: `arm/test_esn_arm.cpp` + `arm/esn_arm.cpp` (float32, leak from the manifest), compiled natively on the
+  board's Cortex-A53 with g++ 13.3.0 `-std=c++11 -O3`, one core; `test_esn_arm golden <dir> <classes_out>`. The
+  same build on x86 (PC, MinGW g++) gave the same classes.
+- Test vectors: `python python/export_testset.py write` → `build/testset/<model>/` (not committed, about 20 MB per
+  model; same formats as `artifacts/<model>/golden/`, plus `labels.bin`). Scores: `export_testset.py score` →
+  `results/reports/board/testset/{fpga,arm}_<model>.json` (accuracy, F1, per-class F1, confusion matrix,
+  differing windows).
 
 ## Sources
 
@@ -102,5 +136,6 @@ The raw logs are local and not committed:
 - `build/kr260_pkg_v2/reports_v2/` — RNN post-implementation. The `main` rebuild (cd76e55) gave identical post-route numbers.
 - `build/verify_main/` — RNN from a fresh `main` checkout.
 - `build/task46_power/summary.md` — RNN power and the SAIF estimate.
+- `build/testset/board_out/` — the board's predicted classes and logits for section 5.
 
 To reproduce, follow `board/README.md` with `REFIT_MODEL_DIR` set to the model directory above.

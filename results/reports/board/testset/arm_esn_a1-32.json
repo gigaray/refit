@@ -1,0 +1,91 @@
+{
+  "model": "esn/a1-32",
+  "platform": "arm",
+  "label": "RC-ARM C++: arm/test_esn_arm.cpp + arm/esn_arm.cpp, float32, Cortex-A53 1 core on Ronnie's KR260, g++ 13.3.0 -std=c++11 -O3 (native aarch64), all 2,947 test windows, board measurement 2026-11-28 (PT)",
+  "date": "2026-11-28",
+  "split": "test",
+  "n_windows": 2947,
+  "accuracy": 0.8154054971157109,
+  "macro_f1": 0.8115890480096999,
+  "per_class_f1": [
+    0.788480635551142,
+    0.7879518072289157,
+    0.734375,
+    0.7804878048780488,
+    0.7801047120418848,
+    0.9981343283582089
+  ],
+  "confusion": [
+    [
+      397,
+      9,
+      60,
+      0,
+      30,
+      0
+    ],
+    [
+      62,
+      327,
+      80,
+      0,
+      2,
+      0
+    ],
+    [
+      51,
+      20,
+      329,
+      3,
+      17,
+      0
+    ],
+    [
+      0,
+      1,
+      4,
+      368,
+      118,
+      0
+    ],
+    [
+      1,
+      1,
+      2,
+      81,
+      447,
+      0
+    ],
+    [
+      0,
+      1,
+      1,
+      0,
+      0,
+      535
+    ]
+  ],
+  "vs_float_reference": {
+    "agree": 2947,
+    "n": 2947,
+    "fraction": 1.0,
+    "differing_windows": []
+  },
+  "vs_fixedpoint_emulation": {
+    "agree": 2946,
+    "n": 2947,
+    "fraction": 0.999660671869698,
+    "differing_windows": [
+      1182
+    ]
+  },
+  "reference_accuracy": {
+    "float": 0.8154054971157109,
+    "fixedpoint_emulation": 0.8154054971157109
+  },
+  "sources": {
+    "classes": "classes_esn_a1-32.bin",
+    "testset": "build/testset/<id> (python/export_testset.py write)",
+    "testset_source_commit": "2d9838af526186650d4d595a7039fd90ab5f6abe+dirty"
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "model": "rnn",
+  "platform": "fpga",
+  "label": "RC-FPGA: Ronnie's KR260 (K26 SOM), Ubuntu 24.04.5, kernel 6.8.0-1036-xilinx, 100 MHz PL; bitstream refit_esn.bit.bin sha256 cbb981387126... (Vivado 2026.1, built from main); board/board_golden.py --save, all 2,947 test windows, board measurement 2026-11-28 (PT)",
+  "date": "2026-11-28",
+  "split": "test",
+  "n_windows": 2947,
+  "accuracy": 0.8571428571428571,
+  "macro_f1": 0.8552683295786391,
+  "per_class_f1": [
+    0.8851485148514852,
+    0.8286544046466602,
+    0.8244084682440846,
+    0.8050930460333007,
+    0.8159509202453987,
+    0.9723546234509056
+  ],
+  "confusion": [
+    [
+      447,
+      25,
+      22,
+      2,
+      0,
+      0
+    ],
+    [
+      9,
+      428,
+      30,
+      2,
+      0,
+      2
+    ],
+    [
+      37,
+      52,
+      331,
+      0,
+      0,
+      0
+    ],
+    [
+      9,
+      24,
+      0,
+      411,
+      47,
+      0
+    ],
+    [
+      12,
+      6,
+      0,
+      115,
+      399,
+      0
+    ],
+    [
+      0,
+      27,
+      0,
+      0,
+      0,
+      510
+    ]
+  ],
+  "vs_float_reference": {
+    "agree": 2947,
+    "n": 2947,
+    "fraction": 1.0,
+    "differing_windows": []
+  },
+  "vs_fixedpoint_emulation": {
+    "agree": 2947,
+    "n": 2947,
+    "fraction": 1.0,
+    "differing_windows": []
+  },
+  "reference_accuracy": {
+    "float": 0.8571428571428571,
+    "fixedpoint_emulation": 0.8571428571428571
+  },
+  "sources": {
+    "classes": "classes.bin",
+    "testset": "build/testset/<id> (python/export_testset.py write)",
+    "testset_source_commit": "2d9838af526186650d4d595a7039fd90ab5f6abe+dirty"
+  }
+}

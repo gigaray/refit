@@ -10,7 +10,7 @@ Team: Abhijit Rao, Tamjid Khan, Ronnie Yin.
 
 ## Results so far
 
-As of 2026-11-27. The project ends Dec 11; every number is labeled with where it comes from.
+As of 2026-11-28. The project ends Dec 11; every number is labeled with where it comes from.
 
 | Result | RNN | ESN, leak 1/32 | ESN, leak 1/64 | Source |
 |---|---|---|---|---|
@@ -19,7 +19,9 @@ As of 2026-11-27. The project ends Dec 11; every number is labeled with where it
 | Trained parameters | 4,934 | 390 (readout only) | 390 (readout only) | all: 573,440 MACs per 128-step window |
 | Fixed point vs. float, same class on test | 100% | 99.97% | 99.93% | [results/numerics/](results/numerics/) |
 | FPGA vs. golden vectors (64 windows) | bit-exact | bit-exact | bit-exact | C simulation, C/RTL co-simulation and the board |
+| Test accuracy measured on the FPGA / C++ Arm (all 2,947 windows) | 0.857 / 0.857 | 0.815 / 0.815 | 0.791 / 0.791 | KR260 board; FPGA bit-exact vs. the fixed-point model on every window, [section 5](results/reports/board/summary.md) |
 | FPGA latency per window, kernel / end to end | 279.0 / 283.6 µs | 278.8 / 283.7 µs | 278.8 / 283.5 µs | KR260 board, 100 MHz, [results/reports/board/](results/reports/board/summary.md) |
+| C++ RC-ARM on the KR260's Cortex-A53, 1 core (`-O3`) | 3,191 µs | 3,087 µs | 3,219 µs | team KR260 board, [arm/arm-tests.md](arm/arm-tests.md) (64 golden windows × 1,000 runs) |
 | NumPy on the KR260's Cortex-A53, 1 core | 7,911 µs | 14,646 µs | 14,569 µs | KR260 board |
 | NumPy on a Ryzen 7 9800X3D, 1 thread | 299 µs | 456 µs | 459 µs | PC, [results/mc/](results/mc/) |
 | FPGA resources (LUT / FF; all 2 BRAM18, 79 DSP) | 6,915 / 8,436 | 6,923 / 9,378 | 7,131 / 9,359 | Vivado 2026.1 post-route, `xck26-sfvc784-2LV-c` |
@@ -27,8 +29,8 @@ As of 2026-11-27. The project ends Dec 11; every number is labeled with where it
 
 The FPGA costs the same for all three models: the leak is a shift that adds no cycles, and the weights are
 compiled into the bitstream. ESN test numbers come from one reservoir draw (seed 0); over 10 seeds, the two
-leak rates tie on validation (0.841 ± 0.02). The C++ Arm baseline (RC-ARM, [`arm/`](arm/)) matches the golden
-vectors for all three models on x86; its timing on the board is still to come.
+leak rates tie on validation (0.841 ± 0.02). The C++ Arm baseline (RC-ARM, [`arm/`](arm/)) gives the same classes as
+float on every test window; the FPGA kernel is about 11× faster than it.
 
 ## How it works
 

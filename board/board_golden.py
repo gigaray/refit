@@ -9,9 +9,12 @@ Safety: buffer addresses are written and read back before every start, and both 
 allocation. The buffer itself is accessed only via pwrite/pread on /dev/udmabuf0 opened O_SYNC (the driver
 does the cache maintenance). Registers via /dev/mem, 32-bit aligned accesses only. Any timeout aborts.
 
-usage: sudo python3 board_golden.py <golden_fixed_dir> [n_windows]
+usage: sudo python3 board_golden.py <golden_fixed_dir> [n_windows] [--save <out_dir>]
+  n_windows: default 64; any number up to the windows in the dir (build/testset/<id>/golden/fixed has all 2,947
+  test windows, python/export_testset.py). --save writes what the board returned to <out_dir>/classes.bin
+  (int32 class register) and <out_dir>/logits_q.bin (int32 LSB counts), for `export_testset.py score`.
 """
-import ctypes, mmap, os, sys, time
+import argparse, ctypes, mmap, os, sys, time
 import numpy as np
 
 REG_BASE, REG_SPAN = 0xA0000000, 0x10000
@@ -21,12 +24,20 @@ T, N_IN, N_OUT = 128, 6, 6
 IN_OFF, OUT_OFF = 0x0000, 0x1000          # inside the 64 KB u-dma-buf buffer
 SENTINEL = np.int32(-559038737)           # 0xDEADBEEF: logits must be overwritten by the IP
 
-gdir = sys.argv[1]
-n_win = int(sys.argv[2]) if len(sys.argv) > 2 else 64
+ap = argparse.ArgumentParser()
+ap.add_argument("gdir")
+ap.add_argument("n_windows", nargs="?", type=int, default=64)
+ap.add_argument("--save", metavar="OUT_DIR")
+args = ap.parse_args()
+gdir, n_win = args.gdir, args.n_windows
 inputs = np.fromfile(os.path.join(gdir, "inputs_q.bin"), dtype="<i4").reshape(-1, T, N_IN)
 logits_ref = np.fromfile(os.path.join(gdir, "logits_q.bin"), dtype="<i4").reshape(-1, N_OUT)
 classes_ref = np.fromfile(os.path.join(gdir, "classes_q.bin"), dtype="<i4")
+if not 0 < n_win <= len(classes_ref):
+    sys.exit(f"ABORT: {n_win} windows requested, {gdir} has {len(classes_ref)}")
 assert inputs.min() >= -32768 and inputs.max() <= 32767, "input_t is 16 bit"
+got_logits = np.zeros((n_win, N_OUT), dtype="<i4")
+got_classes = np.zeros(n_win, dtype="<i4")
 inputs16 = inputs.astype("<i2")
 
 udm = "/sys/class/u-dma-buf/udmabuf0"
@@ -71,6 +82,7 @@ for w in range(n_win):
     times.append((time.perf_counter_ns() - t0) / 1e3)
     z = np.frombuffer(os.pread(bfd, 4 * N_OUT, OUT_OFF), dtype="<i4")
     vld, cls = rd(CLS_VLD), rd(CLS)
+    got_logits[w], got_classes[w] = z, cls
     d = np.abs(z.astype(np.int64) - logits_ref[w])
     max_diff = max(max_diff, int(d.max()))
     if d.any():
@@ -86,4 +98,9 @@ print(f"windows {n_win}: logits bit-exact {n_win - bad_logits}/{n_win} (max |dif
       f"class + ap_vld OK {n_win - bad_class}/{n_win}")
 print(f"python-polled start->done us: median {np.median(times):.1f} min {min(times):.1f} max {max(times):.1f}"
       " (includes Python overhead; see board_timing.c for the real number)")
+if args.save:
+    os.makedirs(args.save, exist_ok=True)
+    got_classes.tofile(os.path.join(args.save, "classes.bin"))
+    got_logits.tofile(os.path.join(args.save, "logits_q.bin"))
+    print(f"saved board classes + logits for {n_win} windows to {args.save}")
 print("PASS" if bad_logits == 0 and bad_class == 0 else "FAIL")
