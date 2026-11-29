@@ -1,5 +1,7 @@
 // Test program for RC-ARM implementation
-// golden <model_dir>: check against artifacts/<model>/golden/; benchmark <model_dir> [n]: per-window latency
+// golden <model_dir> [classes_out]: check against <model_dir>/golden/ (artifacts/<model> = 64 windows,
+//   build/testset/<model> = all 2,947 test windows, python/export_testset.py); classes_out = int32 predicted classes
+// benchmark <model_dir> [n]: per-window latency
 
 #include "esn_arm.h"
 #include <stdio.h>
@@ -147,10 +149,12 @@ static int cmp_double(const void* a, const void* b) {
 // ============================================================================
 
 // Float32 here vs. the float64 Python reference (golden/logits.bin): same check as the RNN's
-// NumPy-vs-PyTorch parity on the golden windows. Every class must match and max |dz| <= 1e-4.
+// NumPy-vs-PyTorch parity on the golden windows. Every class must match and max |dz| <= 1e-4 on the
+// first 64 windows (the golden set); on more windows the max |dz| is only reported (parity rule, spec section 6).
 #define GOLDEN_MAX_DZ 1e-4
+#define GOLDEN_N 64
 
-int test_golden(const char* model_dir) {
+int test_golden(const char* model_dir, const char* classes_out) {
     printf("=== RC-ARM Golden Vector Test ===\n");
     printf("Model directory: %s\n", model_dir);
 
@@ -161,17 +165,38 @@ int test_golden(const char* model_dir) {
     }
     printf("Leak rate a = %g%s\n", weights.leak, weights.leak == 1.0f ? " (non-leaky)" : "");
 
-    int agree = 0;
-    double max_dz = 0.0, max_dx = 0.0;
+    // Optional true classes (build/testset/<model>/golden/labels.bin) -> accuracy
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/golden/labels.bin", model_dir);
+    int32_t* labels = NULL;
+    FILE* lf = fopen(path, "rb");
+    if (lf) {
+        fclose(lf);
+        void* buf = NULL;
+        if (read_file(path, &buf) != (long)(g.n * sizeof(int32_t))) {
+            fprintf(stderr, "%s does not have %d labels\n", path, g.n);
+            free(buf); free_golden(&g);
+            return -1;
+        }
+        labels = (int32_t*)buf;
+    }
+    int32_t* pred = (int32_t*)malloc(sizeof(int32_t) * g.n);
+    if (!pred) { free(labels); free_golden(&g); return -1; }
+
+    int agree = 0, correct = 0;
+    double max_dz = 0.0, max_dz_golden = 0.0, max_dx = 0.0;
     for (int n = 0; n < g.n; n++) {
         esn_state_t state;
         float logits[N_OUT];
         const float (*X)[N_IN] = (const float (*)[N_IN])(g.inputs + (size_t)n * T * N_IN);
         int c = esn_infer_window(X, &weights, &state, logits);
+        pred[n] = c;
         agree += (c == g.classes[n]);
+        if (labels) correct += (c == labels[n]);
         for (int k = 0; k < N_OUT; k++) {
             double d = fabs((double)logits[k] - g.logits[n * N_OUT + k]);
             if (d > max_dz) max_dz = d;
+            if (n < GOLDEN_N && d > max_dz_golden) max_dz_golden = d;
         }
         for (int h = 0; h < N_H; h++) {
             double d = fabs((double)state.x[h] - g.final_state[n * N_H + h]);
@@ -181,11 +206,32 @@ int test_golden(const char* model_dir) {
     int n_windows = g.n;
     free_golden(&g);
 
-    int pass = (agree == n_windows) && (max_dz <= GOLDEN_MAX_DZ);
+    int pass = (agree == n_windows) && (max_dz_golden <= GOLDEN_MAX_DZ);
     printf("Windows: %d\n", n_windows);
     printf("Class agreement: %d / %d\n", agree, n_windows);
-    printf("Max |z - z_ref|: %.3e (limit %.0e)\n", max_dz, GOLDEN_MAX_DZ);
+    if (n_windows > GOLDEN_N) {
+        printf("Max |z - z_ref|, first %d windows: %.3e (limit %.0e)\n", GOLDEN_N, max_dz_golden, GOLDEN_MAX_DZ);
+        printf("Max |z - z_ref|, all %d windows: %.3e (reported only)\n", n_windows, max_dz);
+    } else {
+        printf("Max |z - z_ref|: %.3e (limit %.0e)\n", max_dz, GOLDEN_MAX_DZ);
+    }
     printf("Max |x[T] - x_ref[T]|: %.3e\n", max_dx);
+    if (labels) {
+        printf("Accuracy vs labels.bin: %d / %d = %.4f\n", correct, n_windows, (double)correct / n_windows);
+    }
+    free(labels);
+    if (classes_out) {
+        FILE* f = fopen(classes_out, "wb");
+        if (!f || fwrite(pred, sizeof(int32_t), n_windows, f) != (size_t)n_windows) {
+            fprintf(stderr, "Failed to write %s\n", classes_out);
+            if (f) fclose(f);
+            free(pred);
+            return -1;
+        }
+        fclose(f);
+        printf("Predicted classes (int32) written to %s\n", classes_out);
+    }
+    free(pred);
     printf("%s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }
@@ -247,13 +293,14 @@ int main(int argc, char** argv) {
     printf("ReFIT RC-ARM Test Program\n");
     printf("Model: ESN (N_in=%d, N_h=%d, N_out=%d, T=%d)\n\n", N_IN, N_H, N_OUT, T);
 
-    // Usage: golden [model_dir]  |  benchmark [model_dir] [n_runs]
+    // Usage: golden [model_dir] [classes_out]  |  benchmark [model_dir] [n_runs]
     // model_dir = artifacts/<model> (weights.bin + golden/), default the headline ESN
     const char* default_model = "../artifacts/esn/a1-64";
 
     if (argc > 1 && strcmp(argv[1], "golden") == 0) {
         const char* model_dir = argc > 2 ? argv[2] : default_model;
-        return test_golden(model_dir);
+        const char* classes_out = argc > 3 ? argv[3] : NULL;
+        return test_golden(model_dir, classes_out);
     }
 
     if (argc > 1 && strcmp(argv[1], "benchmark") == 0) {

@@ -1,6 +1,8 @@
 """Tests for python/export_testset.py (task 4.7): test-set vectors and scoring of hardware predictions."""
 
 import json
+import shutil
+import subprocess
 
 import numpy as np
 import pytest
@@ -59,3 +61,20 @@ def test_score_refuses_wrong_length(tmp_path):
     with pytest.raises(ValueError):
         export_testset.score("rnn", "fpga", tmp_path / "short.bin", testset_root=tmp_path / "testset",
                              out_dir=tmp_path / "scores")
+
+
+@pytest.mark.skipif(shutil.which("g++") is None, reason="g++ not on PATH")
+def test_arm_golden_writes_classes_and_accuracy(tmp_path):
+    """arm/test_esn_arm golden <testset dir> <out>: classes file = float reference, accuracy from labels.bin."""
+    d, U, y = _testset(tmp_path, n=70)  # > 64: the 1e-4 limit is checked on the first 64 only
+    arm = data.REPO_ROOT / "arm"
+    exe = tmp_path / "test_esn_arm_x86.exe"
+    subprocess.run(["g++", "-std=c++11", "-O2", "-I", str(arm), str(arm / "esn_arm.cpp"),
+                    str(arm / "test_esn_arm.cpp"), "-o", str(exe), "-lm"], check=True, capture_output=True)
+    out = tmp_path / "arm_classes.bin"
+    r = subprocess.run([str(exe), "golden", str(d), str(out)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    pred = np.fromfile(out, dtype="<i4")
+    np.testing.assert_array_equal(pred, np.fromfile(d / "golden" / "classes.bin", dtype="<i4"))
+    assert f"Accuracy vs labels.bin: {int(np.sum(pred == y))} / 70" in r.stdout
+    assert "first 64 windows" in r.stdout and "PASS" in r.stdout
