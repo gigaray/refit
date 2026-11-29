@@ -125,3 +125,14 @@ Per-window latency: median 3087.2 us (p25 3046.6, p75 3122.3, p5 3016.6, p95 324
 Throughput: 322.6 windows/s
 MACs per window: 573824 (0.574 MMAC)
 ```
+### Running ./test_esn_arm_x86 benchmark ../artifacts/rnn 1000
+``` ReFIT RC-ARM Test Program
+Model: ESN (N_in=6, N_h=64, N_out=6, T=128)
+
+=== RC-ARM Performance Benchmark ===
+Model directory: ../artifacts/rnn
+Leak rate a = 1; 64 windows, 1000 timed runs (1 thread, batch 1)
+Per-window latency: median 3190.7 us (p25 3184.4, p75 3197.3, p5 3178.6, p95 3213.8)
+Throughput: 313.2 windows/s
+MACs per window: 573824 (0.574 MMAC)
+```
