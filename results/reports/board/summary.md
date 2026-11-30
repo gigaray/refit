@@ -1,10 +1,10 @@
-# KR260 board results: RNN and both ESNs on the FPGA and the Arm A53 (plan tasks 4.3, 4.5, 4.6, 4.7)
+# KR260 board results: RNN and both ESNs on the FPGA and the Arm A53 (plan tasks 4.3, 4.5, 4.6, 4.7, 4.8)
 
 **Labels:** **board measurements** on Ronnie's KR260 (K26 SOM, `xck26-sfvc784-2LV-c`), Ubuntu 24.04.5, kernel
 6.8.0-1036-xilinx, PL clock 100 MHz (`pl0_ref` read back as 99.999999 MHz) · bitstreams from Vivado 2026.1
 (Build 6511674) with `main`'s `hls/top/` and `vivado/` scripts (unchanged since e16aa09) · **post-implementation**
-figures are Vivado reports of those same bitstreams (estimates where marked) · measured 2026-11-25, 2026-11-26 and
-2026-11-28 (US Pacific) · loading and test tools: `board/README.md` (`board_golden.py`, `board_timing.c`,
+figures are Vivado reports of those same bitstreams (estimates where marked) · measured 2026-11-25, 2026-11-26,
+2026-11-28 and 2026-11-29 (US Pacific) · loading and test tools: `board/README.md` (`board_golden.py`, `board_timing.c`,
 `power_sample.py`), with `REFIT_MODEL_DIR` set to the model below when building.
 
 | | RNN | ESN a = 1/32 | ESN a = 1/64 |
@@ -92,7 +92,7 @@ test windows, 50 warm-up windows, 5 repeats.
 - Energy, RNN only: the NumPy loop draws 3.50 W at 7,894 µs per window (starter kit loaded), which is 27.6 mJ for
   the whole SOM, 29× the FPGA's 954 µJ, and 1.74 mJ above idle (3.28 W), 52× the FPGA's 33 µJ.
 - The C++ RC-ARM latency (`arm/test_esn_arm benchmark`, team board) is in `arm/arm-tests.md` (plan 4.2); its
-  test-set accuracy is in section 5.
+  test-set accuracy is in section 5, and its power and energy per window are in section 6.
 
 ## 5. Test-set accuracy measured on the hardware (all 2,947 test windows)
 
@@ -127,6 +127,42 @@ fixed-point emulation plus the 64 golden windows. **Board measurements**, 2026-1
   `results/reports/board/testset/{fpga,arm}_<model>.json` (accuracy, F1, per-class F1, confusion matrix,
   differing windows).
 
+## 6. C++ RC-ARM power and energy per window (board)
+
+Same sensor and method as section 3 (INA260, whole SOM at 5 V, 10 Hz, 60 s medians, 10 mW resolution). The
+C++ benchmark (`arm/test_esn_arm benchmark <model> 25000`, 64 golden windows in a loop) runs on core 1 and the
+sampler on core 3. **Board measurements**, 2026-11-29, Ronnie's KR260: Ubuntu 24.04.5, kernel 6.8.0-1036-xilinx,
+`k26-starter-kits` loaded (no ReFIT overlay; the Arm doesn't need it), `arm/` built natively on the Cortex-A53 with
+g++ 13.3.0 `-std=c++11 -O3` (the `arm/Makefile` flags). Golden test 64/64 for all three models on this build.
+
+| | RNN | ESN a = 1/32 | ESN a = 1/64 |
+|---|---|---|---|
+| idle, starter kit (before / after the runs) | 3.17 / 3.18 W | 3.17 / 3.18 W | 3.17 / 3.18 W |
+| C++ RC-ARM loop | 3.33 W | 3.34 W | 3.34 W |
+| latency in that loop (median of 25,000 runs) | 3,186.5 µs | 3,088.5 µs | 3,220.4 µs |
+| **energy per window, whole SOM** (P_loop × latency) | **10.6 mJ** | **10.3 mJ** | **10.8 mJ** |
+| **energy per window above idle** ((P_loop − 3.175 W) × latency) | **494 µJ** | **510 µJ** | **531 µJ** |
+| FPGA, same model (section 3): whole SOM / above idle | 954 / 33 µJ | 954 / 33 µJ | 956 / 36 µJ |
+| FPGA uses less energy per window, whole SOM / above idle | 11.1× / 15.0× | 10.8× / 15.4× | 11.3× / 14.8× |
+
+- **The FPGA uses about 11× less energy per window for the whole SOM, and about 15× less above idle.** The whole-SOM
+  ratio is almost the latency ratio (3.1–3.2 ms vs. 279 µs), because the board draws about the same power either
+  way (3.33–3.34 W vs. 3.42–3.43 W).
+- One A53 core computing adds about 0.16 W. The FPGA loop adds 0.12 W over its own idle, of which about 0.07 W is
+  the A53 core polling for `ap_done` (section 3).
+- **Second board:** Tamjid's run on the team KR260 (2026-11-29, `arm/arm-tests.md`, same build flags, 20,000 runs)
+  gave idle 3.14 W, loop 3.29 W for all three models, and the same latency (3,200 / 3,088 / 3,221 µs). That is
+  10.5 / 10.2 / 10.6 mJ whole SOM and 480 / 463 / 483 µJ above idle, which agrees with this table within the
+  sensor resolution (±10 mW is about ±32 µJ above idle).
+- **Caveats:**
+  - The FPGA rows were measured on 2026-11-26 with a ReFIT overlay loaded; this table was measured on 2026-11-29
+    with the starter kit. The starter-kit idle on this board was 3.28 W on 2026-11-26 and 3.17–3.18 W here, so
+    whole-SOM values drift by about 0.1 W (3%) between days.
+  - The above-idle numbers each subtract an idle measured in the same session and configuration, so they compare
+    better across days.
+  - With a ReFIT overlay loaded the fan runs at full speed: the overlay doesn't drive the fan pin. With the starter
+    kit the fan is temperature-controlled. This affects the whole-SOM numbers only.
+
 ## Sources
 
 The raw logs are local and not committed:
@@ -137,5 +173,6 @@ The raw logs are local and not committed:
 - `build/verify_main/` — RNN from a fresh `main` checkout.
 - `build/task46_power/summary.md` — RNN power and the SAIF estimate.
 - `build/testset/board_out/` — the board's predicted classes and logits for section 5.
+- `build/task48_armpower/` — section 6 (sampler JSON, benchmark output, the measurement script).
 
 To reproduce, follow `board/README.md` with `REFIT_MODEL_DIR` set to the model directory above.

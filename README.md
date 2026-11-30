@@ -10,7 +10,7 @@ Team: Abhijit Rao, Tamjid Khan, Ronnie Yin.
 
 ## Results so far
 
-As of 2026-11-28. The project ends Dec 11; every number is labeled with where it comes from.
+As of 2026-11-29. The project ends Dec 11; every number is labeled with where it comes from.
 
 | Result | RNN | ESN, leak 1/32 | ESN, leak 1/64 | Source |
 |---|---|---|---|---|
@@ -25,12 +25,14 @@ As of 2026-11-28. The project ends Dec 11; every number is labeled with where it
 | NumPy on the KR260's Cortex-A53, 1 core | 7,911 µs | 14,646 µs | 14,569 µs | KR260 board |
 | NumPy on a Ryzen 7 9800X3D, 1 thread | 299 µs | 456 µs | 459 µs | PC, [results/mc/](results/mc/) |
 | FPGA resources (LUT / FF; all 2 BRAM18, 79 DSP) | 6,915 / 8,436 | 6,923 / 9,378 | 7,131 / 9,359 | Vivado 2026.1 post-route, `xck26-sfvc784-2LV-c` |
-| Energy per window, whole SOM at 5 V | 954 µJ | 954 µJ | 956 µJ | KR260 power monitor (INA260); RNN in NumPy on the Arm: 27.6 mJ |
+| Energy per window, whole SOM at 5 V: FPGA / C++ Arm | 954 µJ / 10.6 mJ | 954 µJ / 10.3 mJ | 956 µJ / 10.8 mJ | KR260 power monitor (INA260), [sections 3 and 6](results/reports/board/summary.md); RNN in NumPy on the Arm: 27.6 mJ |
+| Energy per window above idle: FPGA / C++ Arm | 33 / 494 µJ | 33 / 510 µJ | 36 / 531 µJ | same; the team board's C++ Arm run agrees within the sensor's resolution |
 
 The FPGA costs the same for all three models: the leak is a shift that adds no cycles, and the weights are
 compiled into the bitstream. ESN test numbers come from one reservoir draw (seed 0); over 10 seeds, the two
 leak rates tie on validation (0.841 ± 0.02). The C++ Arm baseline (RC-ARM, [`arm/`](arm/)) gives the same classes as
-float on every test window; the FPGA kernel is about 11× faster than it.
+float on every test window; the FPGA kernel is about 11× faster than it and uses about 11× less energy per window
+(whole SOM; about 15× less above idle).
 
 ## How it works
 
@@ -81,7 +83,7 @@ The shared contract (splits, dimensions, weight layout, number formats, error to
 | [`vivado/`](vivado/) | Block design and bitstream scripts | Tamjid |
 | [`board/`](board/) | Kria app sources and on-board test, timing and power scripts | Ronnie |
 | [`arm/`](arm/) | RC-ARM: C++ ESN for the KR260 Arm cores, with a golden test and a benchmark | Tamjid |
-| [`host/`](host/) | Host driver for the FPGA accelerator | Tamjid |
+| [`host/`](host/) | Host driver for the FPGA accelerator: a draft, not tested on the board (the tested path is [`board/`](board/)) | Tamjid |
 | [`results/`](results/) | Model comparison, numerics studies, synthesis and board reports | all |
 | [`docs/`](docs/) | Board walkthrough, HLS build notes, deployment plan | all |
 | [`scripts/`](scripts/) | Dataset download | all |
