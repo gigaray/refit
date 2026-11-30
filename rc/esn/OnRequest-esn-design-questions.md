@@ -368,19 +368,22 @@ Spec §2 now defines the ESN as **leaky**, x = (1 − a)·x + a·tanh(…) with 
 - In float32 on the CPU, the parameters take about 20 KB for either model.
 - Data per window, host → PL: 1,536 B of input. PL → host: 24 B of logits (6 × 32 bits), or 1 byte if only the class is returned.
 
-**Table 18.** Run-time measurements: known values and what to measure. "Board report" = Ronnie's `results/reports/board/summary.md` (758e394), checked by Ronnie against the raw logs.
+**Table 18.** Run-time measurements: known values and what to measure. "Board report" = Ronnie's `results/reports/board/summary.md` (758e394), checked by Ronnie against the raw logs; sections 5–6 (hardware test-set accuracy, A53 C/C++ power) added 2026-11-28/29 (4092936, 4813b8a).
 
 | Measurement | ESN a = 1/64 | ESN a = 1/32 | Vanilla RNN | Source |
 |---|---|---|---|---|
 | Test acc / macro-F1, float | 0.791 / 0.772 | 0.815 / 0.812 | 0.857 / 0.855 (committed; laptop retrain 0.871 / 0.868) | `final` logs; `results/mc/summary.csv` |
 | Float parity (second implementation vs. NumPy reference), test max logit difference | 4.3e-7 (float32 vs. float64) | 2.5e-6 (float32 vs. float64) | 1.5e-5 (PyTorch vs. NumPy, committed; laptop retrain 1.4e-3), same accuracy | `final` logs; `results/rnn/final.json` |
 | Fixed vs. float class agreement | val: 0 of 1,296 changed; test: 2 of 2,947 (99.93%), 0.00 pp | val: 1 of 1,296 changed; test: 1 of 2,947 (99.97%), 0.00 pp | 100% on val and test, 0.00 pp (spec §5, simulated) | `fxval`; `fixedpoint.py` (RUNS.md rows 17–18; `results/numerics/`) |
+| Test acc / macro-F1 measured on the hardware, all 2,947 test windows: FPGA (fixed point) and C/C++ RC-ARM (float32) | FPGA 0.7910 / 0.7722; C/C++ the same | FPGA 0.8154 / 0.8116; C/C++ the same | FPGA 0.8571 / 0.8553; C/C++ the same | **board measurement**, 2026-11-28; board report §5, `results/reports/board/testset/` (4092936) |
+| Hardware vs. float, same class on test | FPGA 2,945 / 2,947 (windows 259, 2536; correct count unchanged); C/C++ 2,947 / 2,947 | FPGA 2,946 / 2,947 (window 1182, wrong in both); C/C++ 2,947 / 2,947 | FPGA and C/C++ 2,947 / 2,947 | board report §5; FPGA logits bit-exact vs. the fixed-point emulation on all 2,947 windows (0 LSB) |
 | CPU latency per window, median, like for like (Ronnie's PC: AMD Ryzen 7 9800X3D, float32 NumPy, batch 1, 1 BLAS thread) | 458.5 µs | 456.1 µs | 298.6 µs | `results/mc/summary.csv` |
 | CPU latency per window, median, this laptop (Intel Core Ultra 5 135H) | 503 µs | 501 µs | not measured | `metrics` timing in `final` |
 | CPU p95 latency (Ronnie's PC) | 600.7 µs | 497.0 µs | 328.0 µs | `results/mc/summary.csv` |
 | CPU batch throughput, peak memory | v1.1 (Table 23 row 12) | same | same | `metrics` / tracemalloc |
 | Arm Cortex-A53 on the KR260, NumPy, per window | 14,569 µs | 14,646 µs | 7,911 µs | board report §4 |
-| Arm Cortex-A53 on the KR260, C/C++ RC-ARM (`arm/`), per window, median of 1,000 runs (1 thread, batch 1) | 3,218.9 µs (p5–p95 3,149.6–3,264.8) | 3,087.2 µs (3,016.6–3,247.8) | 3,190.7 µs (3,178.6–3,213.8) | `arm/arm-tests.md` (Tamjid, 360cc10), "Performance Benchmark Tests"; golden 64 / 64 for all three models on the board |
+| Arm Cortex-A53 on the KR260, C/C++ RC-ARM (`arm/`), per window, median of 1,000 runs (1 thread, batch 1) | 3,218.9 µs (p5–p95 3,149.6–3,264.8) | 3,087.2 µs (3,016.6–3,247.8) | 3,190.7 µs (3,178.6–3,213.8) | `arm/arm-tests.md` (Tamjid, 360cc10, feec289), "Performance Benchmark Tests" (64 golden windows cycled); aarch64, g++ 13.3.0 `-std=c++11 -Wall -Wextra -O3`; golden 64 / 64 for all three models on the board |
+| Arm Cortex-A53, C/C++ RC-ARM: power, whole module (idle 3.175 W, starter kit); energy per window | 3.34 W; 10.8 mJ, 531 µJ above idle | 3.34 W; 10.3 mJ, 510 µJ above idle | 3.33 W; 10.6 mJ, 494 µJ above idle | **board measurement**, 2026-11-29; board report §6 (4813b8a), INA260, 60 s medians. Team board (`arm/arm-tests.md`, feec289): 10.6 / 10.2 / 10.5 mJ, 483 / 463 / 480 µJ above idle, the same within the sensor's resolution |
 | FPGA latency per window | 27,862 cycles (co-sim, bit-exact); 278.83 µs kernel on the board | same | 27,862 cycles; 278.97 µs kernel | `results/reports/top/summary.md`; board report §1 |
 | FPGA initiation interval | one window at a time: interval = latency (28,109 cycles, csynth) | same | same | `results/reports/top/summary.md`; board report §1 |
 | FPGA clock, timing slack | 100 MHz; est. Fmax 137 MHz (csynth); post-implementation WNS +3.348 ns, WHS +0.010 ns, 0 critical warnings | 100 MHz; 137 MHz; WNS +2.652 ns, WHS +0.011 ns, 0 critical warnings | 100 MHz; 137 MHz; WNS +3.683 ns, WHS +0.011 ns, 0 critical warnings | `results/reports/top/summary.md`; board report §2 |
@@ -411,7 +414,7 @@ Q1 decided a dense 64 × 64 reservoir for v1.0, so the hidden network has the RN
 | What changes on the FPGA when retrained | only W_out, b_out (390 values); W_res, W_in, b_res stay | every weight |
 | Inference datapath | the same as the RNN, plus the leak blend (Table 16) | — |
 
-**Table 20.** ESN (leaky) vs. vanilla RNN, v1.0: what is measured (on this laptop, on Ronnie's PC, on the KR260 board), what is pending, and what holds only in principle. Updated 2026-11-27 with Ronnie's numbers; board numbers from the board report (`results/reports/board/summary.md`, 758e394).
+**Table 20.** ESN (leaky) vs. vanilla RNN, v1.0: what is measured (on this laptop, on Ronnie's PC, on the KR260 board), what is pending, and what holds only in principle. Updated 2026-11-27 with Ronnie's numbers; board numbers from the board report (`results/reports/board/summary.md`, 758e394). Hardware test-set accuracy and A53 C/C++ energy added 2026-11-29 (board report §5–6, 4092936 and 4813b8a).
 
 RNN = the committed model (test 0.857, on the FPGA), except the training rows, which use the laptop retrain so that both models are timed on the same laptop. Machines: **laptop** = this laptop, Intel Core Ultra 5 135H; **Ronnie's PC** = AMD Ryzen 7 9800X3D; **board** = KR260 (FPGA at 100 MHz, Arm Cortex-A53).
 
@@ -424,6 +427,8 @@ RNN = the committed model (test 0.857, on the FPGA), except the training rows, w
 | **Measured** | Training stability | closed form, no gradients; same result for the same seed | laptop retrain: without clipping, val 0.85–0.89 against 0.93–0.95; val acc swings during training | **ESN** | laptop; Table 19 |
 | **Measured** | Values trained | 390 | 4,934 | **ESN** | Table 17 |
 | **Measured** | Fixed point vs. float (simulated) | val: 1 and 0 of 1,296 windows change class; test: 1 and 2 of 2,947 (99.97%, 99.93%), accuracy unchanged, no overflow | 100% agreement on val and test | equal (both pass spec §6) | laptop and Ronnie's PC (identical); RUNS.md rows 17–18, `results/numerics/` |
+| **Measured** | Test acc / macro-F1 on the hardware, all 2,947 test windows (FPGA fixed point; C/C++ float32 on the A53) | FPGA = C/C++ = float: 0.8154 / 0.8116, 0.7910 / 0.7722 | FPGA = C/C++ = float: 0.8571 / 0.8553 | **RNN** (the same gap as in float) | board, 2026-11-28; board report §5 |
+| **Measured** | Hardware vs. float, same class on test | FPGA 2,946 and 2,945 of 2,947 (bit-exact vs. the fixed-point emulation on every window; correct count unchanged); C/C++ 2,947 of 2,947 | FPGA and C/C++ 2,947 of 2,947 | equal (accuracy unchanged on both platforms) | board; board report §5 |
 | **Measured** | CPU latency per window, like for like (float32 NumPy, batch 1, 1 BLAS thread, one harness) | 456 / 459 µs | 299 µs | **RNN** (≈ 1.5× faster: NumPy overhead of the blend step) | Ronnie's PC; `results/mc/summary.csv` |
 | **Measured** | CPU latency per window, `esn.py final` timing | 501 / 503 µs | not measured in the same harness | — | laptop; Table 15 |
 | **Measured** | Arm Cortex-A53, NumPy, per window | 14,646 / 14,569 µs | 7,911 µs | **RNN** (≈ 1.9×) | board; board report §4 |
@@ -435,17 +440,19 @@ RNN = the committed model (test 0.857, on the FPGA), except the training rows, w
 | **Measured** | Weights as compile-time constants | yes: `weights_fixed.h` | yes: `weights_fixed.h` | equal in practice: the same latency, about the same resources | board, Vivado; board report §1–2 |
 | Computed | Inference MACs, memory | identical at density 1, + 1.4% additional for leaky | — | equal | Tables 16–17 |
 | Moved to v1.1 (Table 23 row 12) | CPU batch throughput, peak memory | not measured | not measured | — | Table 18 |
-| **Measured** | Arm Cortex-A53, C/C++ RC-ARM (`arm/`), per window | 3,087 / 3,219 µs | 3,191 µs | equal (within 4%; same MACs) | board; `arm/arm-tests.md` (360cc10) |
+| **Measured** | Arm Cortex-A53, C/C++ RC-ARM (`arm/`), per window | 3,087 / 3,219 µs | 3,191 µs | equal (within 4%; same MACs) | board; `arm/arm-tests.md` (360cc10; g++ 13.3.0 `-O3`) |
+| **Measured** | Arm Cortex-A53, C/C++ RC-ARM: power (whole module, idle 3.175 W); energy per window | 3.34 / 3.34 W; 10.3 / 10.8 mJ, 510 / 531 µJ above idle | 3.33 W; 10.6 mJ, 494 µJ above idle | about equal (within 7%) | board, 2026-11-29; board report §6 |
+| **Measured** | Platform, same model: FPGA vs. C/C++ on the A53, energy per window (whole module / above idle) | FPGA 10.8× / 15.4× less (1/32); 11.3× / 14.8× less (1/64) | FPGA 11.1× / 15.0× less | — (a platform comparison: it does not separate ESN from RNN; plan §9) | board; board report §3, §6 (FPGA measured 2026-11-26 with an overlay, idle 3.30 W; A53 on 2026-11-29 with the starter kit) |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Sparse reservoir (density d; Table 23 row 1) | possible, because W_res is frozen | not applicable (W_rec is trained dense) | ESN, in principle | — |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Constant-coefficient W_res (Table 23 row 3): an ESN-only saving would need this or a sparse design; with both models' weights as constants today, they come out equal | possible | not applicable to a retrainable design | ESN, in principle | — |
 | In principle (set for v1.1 testing, not tested in current v1.0) | Readout-only retraining on the device, e.g. per user (Table 23 row 4) | 390 values; datapath unchanged | every weight | ESN, in principle | — |
 
 - **Measured ESN advantages (v1.0):** training time, training stability and the number of values trained (laptop).
-- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64), and CPU latency in NumPy (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53). In C/C++ on the A53 the latency is equal, so the NumPy gap is Python overhead, not arithmetic.
-- **Measured equal:** fixed-point agreement, FPGA latency (278.8–279.0 µs) and interval, A53 C/C++ latency (3,087–3,219 µs), timing at 100 MHz, DSP and BRAM, energy per window. LUT and FF differ by 0.1–11%.
-- **C/C++ RC-ARM on the A53 (plan 4.2), measured 2026-11-28** (`arm/arm-tests.md`): the FPGA kernel is ≈ 11.1–11.5× faster than C/C++ on the A53 (and 28–53× faster than NumPy there). CPU batch throughput and peak memory moved to v1.1 (Table 23 row 12).
+- **Measured RNN advantages:** accuracy (+4.2 pts on test over 1/32, +6.6 over 1/64; the same on the FPGA and the A53), and CPU latency in NumPy (≈ 1.5× on Ronnie's PC, ≈ 1.9× on the A53). In C/C++ on the A53 the latency is equal, so the NumPy gap is Python overhead, not arithmetic.
+- **Measured equal:** fixed-point agreement, hardware vs. float accuracy (unchanged on the FPGA and the A53, all 2,947 test windows), FPGA latency (278.8–279.0 µs) and interval, A53 C/C++ latency (3,087–3,219 µs), timing at 100 MHz, DSP and BRAM, energy per window (FPGA, and A53 C/C++ within 7%). LUT and FF differ by 0.1–11%.
+- **C/C++ RC-ARM on the A53 (plan 4.2), measured 2026-11-28/29** (`arm/arm-tests.md`, board report §5–6): the FPGA kernel is ≈ 11.1–11.5× faster than C/C++ on the A53 (and 28–53× faster than NumPy there), and uses ≈ 11× less energy per window for the whole module, ≈ 15× less above idle. CPU batch throughput and peak memory moved to v1.1 (Table 23 row 12).
 - **In principle only:** the ESN's possible hardware advantages (sparse or constant-coefficient W_res, readout-only retraining) are set for v1.1 testing (Table 23).
-- The board numbers (A53 NumPy, kernel and end-to-end latency, post-implementation resources and timing, power and energy) are from Ronnie's board report, `results/reports/board/summary.md` (758e394). The A53 C/C++ numbers are from Tamjid's `arm/arm-tests.md` (360cc10). Ronnie checked Table 20 against the raw logs (PR #11 review).
+- The board numbers (A53 NumPy, kernel and end-to-end latency, post-implementation resources and timing, power and energy) are from Ronnie's board report, `results/reports/board/summary.md` (758e394). The A53 C/C++ latency is from Tamjid's `arm/arm-tests.md` (360cc10, feec289). The hardware test-set accuracy (§5) and the A53 C/C++ power and energy (§6) are board measurements on Ronnie's KR260, 2026-11-28 and 2026-11-29 (4092936, 4813b8a); Tamjid's power run on the team board agrees within the sensor's resolution. Ronnie checked Table 20 against the raw logs (PR #11 review).
 
 ## From the laptop to the FPGA: what the steps are (2026-11-26)
 
