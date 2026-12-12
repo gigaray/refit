@@ -40,3 +40,6 @@ _x/
 *.xclbin
 *.bit
 *.xsa
+
+# Working notes kept local (not published)
+OnRequest-*
