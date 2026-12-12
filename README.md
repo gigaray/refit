@@ -1,5 +1,7 @@
 # ReFIT: Reservoir-based FPGA Inference for Time-series
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25114405.svg)](https://doi.org/10.5281/zenodo.25114405)
+
 ReFIT compares an **echo state network** (ESN, a reservoir computing model) with a **vanilla RNN** for
 human-activity recognition from IMU data, and runs the ESN as a fixed-point Vitis HLS accelerator on the
 **AMD Kria KR260**. The question is how the two models compare in accuracy and inference cost, and what an
