@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "ReFIT: Reservoir-based FPGA Inference for Time-series"
+version: "1.0"
+license: MIT
+repository-code: "https://github.com/gigaray/refit"
+abstract: >-
+  A leaky echo state network (64 units) and a vanilla RNN for human activity
+  recognition (UCI HAR), taken from float training to fixed-point inference on
+  the AMD Kria KR260 FPGA and its Arm cores, with accuracy, latency, resource
+  and energy measurements.
+keywords:
+  - reservoir computing
+  - echo state network
+  - recurrent neural network
+  - FPGA
+  - Vitis HLS
+  - Kria KR260
+  - human activity recognition
+authors:
+  - given-names: Abhijit
+    family-names: Rao
+    affiliation: "University of California, Irvine"
+  - given-names: Tamjid H
+    family-names: Khan
+    affiliation: "University of California, Irvine"
+  - given-names: Ronnie
+    family-names: Yin
+    affiliation: "University of California, Irvine"
